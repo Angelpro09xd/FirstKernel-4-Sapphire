@@ -317,11 +317,36 @@ thermal_board_sensor_temp_show(struct device *dev,
 	return snprintf(buf, PAGE_SIZE, board_sensor_temp);
 }
 
+/* sapphire: board_sensor_temp notifier chain (used by xm_smart_chg) */
+#include <linux/notifier.h>
+#define MI_THERMAL_BOARD_TEMP_EVENT	0
+SRCU_NOTIFIER_HEAD(mi_thermal_notifier);
+EXPORT_SYMBOL_GPL(mi_thermal_notifier);
+int mi_thermal_reg_notifier(struct notifier_block *nb)
+{
+	return srcu_notifier_chain_register(&mi_thermal_notifier, nb);
+}
+EXPORT_SYMBOL_GPL(mi_thermal_reg_notifier);
+int mi_thermal_unreg_notifier(struct notifier_block *nb)
+{
+	return srcu_notifier_chain_unregister(&mi_thermal_notifier, nb);
+}
+EXPORT_SYMBOL_GPL(mi_thermal_unreg_notifier);
+int mi_thermal_notifier_call_chain(unsigned long val, int v)
+{
+	return srcu_notifier_call_chain(&mi_thermal_notifier, val, &v);
+}
+EXPORT_SYMBOL_GPL(mi_thermal_notifier_call_chain);
+
 static ssize_t
 thermal_board_sensor_temp_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
+	int temp;
+
 	snprintf(board_sensor_temp, BOARD__BUFFER_SIZE, buf);
+	if (!kstrtoint(buf, 10, &temp))
+		mi_thermal_notifier_call_chain(MI_THERMAL_BOARD_TEMP_EVENT, temp / 100);
 
 	return len;
 }
