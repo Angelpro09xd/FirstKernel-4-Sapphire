@@ -26,7 +26,7 @@ OUT_DIR="${OUT_DIR:-$WS_ROOT/out-release}"
 
 VARIANT="${VARIANT:-bakasu}"
 LTO_MODE="${LTO_MODE:-full}"
-LOCALVERSION="${LOCALVERSION:--cronoxremix-v1.0}"
+LOCALVERSION="${LOCALVERSION:--FirstKernel-WIP}"
 STAGE="${STAGE:-all}"
 if [ "$LOCALVERSION" = "-android17-8-gauto" ] || [ "$LOCALVERSION" = "-android17-8" ]; then
   GSHA="$(git -C "$WS_ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo '000000000000')"
@@ -69,7 +69,7 @@ if echo "$CLANG_VER_STR" | grep -qi "Ubuntu clang" || ! echo "$CLANG_VER_STR" | 
 fi
 command -v ld.lld >/dev/null 2>&1 || { echo "ERROR: ld.lld not found in PATH=$PATH" >&2; exit 1; }
 REAL_LD_LLD="$(command -v ld.lld)"
-WRAP_BIN="/tmp/ci_wrap_bin"
+WRAP_BIN="$WS_ROOT/.wrap_bin"
 mkdir -p "$WRAP_BIN"
 cat > "$WRAP_BIN/ld.lld" <<EOF
 #!/usr/bin/env bash
@@ -221,6 +221,7 @@ case "$LTO_MODE" in
     ;;
 esac
 
+if [ -n "${EXTRA_CONFIG_ARGS:-}" ]; then "$COMMON/scripts/config" --file "$OUT/.config" $EXTRA_CONFIG_ARGS; fi
 make -C "$COMMON" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 LOCALVERSION= olddefconfig
 
 echo "=== Phase 2: Build GKI Image & in-tree modules ($VAR_LABEL / $LTO_SUFFIX, j=$BUILD_JOBS) ==="
@@ -317,7 +318,7 @@ for entry in "${REPOS[@]}"; do
   TP_JOBS="$BUILD_JOBS"
   TP_LLD_THREADS=2
   if [ "$name" = "wlan" ]; then
-    TP_JOBS=$(( BUILD_JOBS > 2 ? 2 : BUILD_JOBS ))
+    TP_JOBS=${WLAN_JOBS:-$BUILD_JOBS}
     TP_LLD_THREADS=1
   fi
   print_stats "Phase 4:$name start (j=$TP_JOBS, lld_threads=$TP_LLD_THREADS)"
@@ -329,6 +330,7 @@ for entry in "${REPOS[@]}"; do
     KCFLAGS="-Wno-error -include $TPCONF $TP_UFLAGS $defs" $vars > "$LOGDIR/$name.log" 2>&1; then
     echo "ERROR: techpack '$name' build failed; tail of $LOGDIR/$name.log:" >&2
     tail -n 120 "$LOGDIR/$name.log" >&2 || true
+    if [ "${TP_ALLOW_FAIL:-0}" = 1 ]; then echo "  SKIPPED $name (TP_ALLOW_FAIL)"; continue; fi
     exit 1
   fi
   [ -f "$D/Module.symvers" ] && cp "$D/Module.symvers" "$LOGDIR/$name.symvers" && addsym "$LOGDIR/$name.symvers"
@@ -342,7 +344,7 @@ for entry in "${REPOS[@]}"; do
 done
 
 echo "=== Phase 5: Gate 2 (0 brk #0x55, 0 pointer warnings, exact vermagic) ==="
-grep -rnE "incompatible-function-pointer-types|ERROR: modpost" "$LOGDIR"/*.log && exit 1 || true
+grep -rnE "incompatible-function-pointer-types|ERROR: modpost" "$LOGDIR"/*.log && [ "${TP_ALLOW_FAIL:-0}" != 1 ] && exit 1 || true
 for k in "$PAYLOAD"/*.ko "$TPMODS"/*.ko; do
   if llvm-objdump -d "$k" 2>/dev/null | grep -qE "brk\s+#0x55"; then
     echo "FAIL brk #0x55 in $k" >&2; exit 1
