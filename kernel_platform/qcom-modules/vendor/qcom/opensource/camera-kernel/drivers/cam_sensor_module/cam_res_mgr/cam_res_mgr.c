@@ -649,8 +649,9 @@ static int cam_res_mgr_parse_dt(struct device *dev)
 	for (i = 0; i < dt->num_shared_gpio; i++) {
 		dt->shared_gpio[i] = of_get_gpio(of_node, i);
 		if (dt->shared_gpio[i] < 0) {
-			CAM_ERR(CAM_RES, "Get shared gpio array failed.");
-			return -EINVAL;
+			CAM_ERR(CAM_RES, "Get shared gpio array failed: %d",
+				dt->shared_gpio[i]);
+			return dt->shared_gpio[i];
 		}
 		CAM_DBG(CAM_UTIL, "shared_gpio[%d] = %d",
 				i, dt->shared_gpio[i]);

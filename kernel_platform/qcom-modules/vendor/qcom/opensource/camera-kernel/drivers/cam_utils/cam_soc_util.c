@@ -1089,7 +1089,19 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 		goto free_gpio_conf;
 
 	for (i = 0; i < gpio_array_size; i++) {
-		gpio_array[i] = of_get_gpio(of_node, i);
+		int gpio = of_get_gpio(of_node, i);
+
+		/*
+		 * gpio_array is u16: a negative return (e.g. -EPROBE_DEFER while
+		 * the PMIC gpiochip is not registered yet) would otherwise be
+		 * used as a GPIO number later. Propagate it so probe is retried.
+		 */
+		if (gpio < 0) {
+			CAM_ERR(CAM_UTIL, "gpio[%d] lookup failed: %d", i, gpio);
+			kfree(gpio_array);
+			return gpio;
+		}
+		gpio_array[i] = gpio;
 		CAM_DBG(CAM_UTIL, "gpio_array[%d] = %d", i, gpio_array[i]);
 	}
 
