@@ -399,7 +399,7 @@ static int cam_flash_init_subdev(struct cam_flash_ctrl *fctrl)
 {
 	int rc = 0;
 
-	strlcpy(fctrl->device_name, CAM_FLASH_NAME,
+	strscpy(fctrl->device_name, CAM_FLASH_NAME,
 		sizeof(fctrl->device_name));
 	fctrl->v4l2_dev_str.internal_ops =
 		&cam_flash_internal_ops;
@@ -679,9 +679,14 @@ free_ctrl:
 
 MODULE_DEVICE_TABLE(of, cam_flash_dt_match);
 
+static void cam_flash_platform_remove__void(struct platform_device *p)
+{
+	cam_flash_platform_remove(p);
+}
+
 static struct platform_driver cam_flash_platform_driver = {
 	.probe = cam_flash_platform_probe,
-	.remove = cam_flash_platform_remove,
+	.remove = cam_flash_platform_remove__void,
 	.driver = {
 		.name = "CAM-FLASH-DRIVER",
 		.owner = THIS_MODULE,
@@ -695,10 +700,20 @@ static const struct i2c_device_id i2c_id[] = {
 	{ }
 };
 
+static void cam_flash_i2c_driver_remove__void(struct i2c_client *p)
+{
+	cam_flash_i2c_driver_remove(p);
+}
+
+static int cam_flash_i2c_driver_probe__p1(struct i2c_client *c)
+{
+	return cam_flash_i2c_driver_probe(c, i2c_client_get_device_id(c));
+}
+
 static struct i2c_driver cam_flash_i2c_driver = {
 	.id_table = i2c_id,
-	.probe  = cam_flash_i2c_driver_probe,
-	.remove = cam_flash_i2c_driver_remove,
+	.probe = cam_flash_i2c_driver_probe__p1,
+	.remove = cam_flash_i2c_driver_remove__void,
 	.driver = {
 		.name = FLASH_DRIVER_I2C,
 		.of_match_table = cam_flash_dt_match,

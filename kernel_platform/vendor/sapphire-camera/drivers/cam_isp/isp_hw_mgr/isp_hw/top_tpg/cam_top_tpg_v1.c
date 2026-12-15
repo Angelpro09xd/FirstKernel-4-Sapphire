@@ -30,9 +30,14 @@ static const struct of_device_id cam_top_tpg_v1_dt_match[] = {
 
 MODULE_DEVICE_TABLE(of, cam_top_tpg_v1_dt_match);
 
+static void cam_top_tpg_remove__void(struct platform_device *p)
+{
+	cam_top_tpg_remove(p);
+}
+
 static struct platform_driver cam_top_tpg_v1_driver = {
 	.probe = cam_top_tpg_probe,
-	.remove = cam_top_tpg_remove,
+	.remove = cam_top_tpg_remove__void,
 	.driver = {
 		.name = CAM_TOP_TPG_DRV_NAME,
 		.of_match_table = cam_top_tpg_v1_dt_match,

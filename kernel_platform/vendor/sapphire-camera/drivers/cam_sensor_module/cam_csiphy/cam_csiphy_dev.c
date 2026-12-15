@@ -159,7 +159,7 @@ static int32_t cam_csiphy_platform_probe(struct platform_device *pdev)
 		&csiphy_subdev_intern_ops;
 	new_csiphy_dev->v4l2_dev_str.ops =
 		&csiphy_subdev_ops;
-	strlcpy(new_csiphy_dev->device_name, CAMX_CSIPHY_DEV_NAME,
+	strscpy(new_csiphy_dev->device_name, CAMX_CSIPHY_DEV_NAME,
 		sizeof(new_csiphy_dev->device_name));
 	new_csiphy_dev->v4l2_dev_str.name =
 		new_csiphy_dev->device_name;
@@ -198,7 +198,7 @@ static int32_t cam_csiphy_platform_probe(struct platform_device *pdev)
 	cpas_parms.dev = &pdev->dev;
 	cpas_parms.userdata = new_csiphy_dev;
 
-	strlcpy(cpas_parms.identifier, "csiphy", CAM_HW_IDENTIFIER_LENGTH);
+	strscpy(cpas_parms.identifier, "csiphy", CAM_HW_IDENTIFIER_LENGTH);
 	rc = cam_cpas_register_client(&cpas_parms);
 	if (rc) {
 		CAM_ERR(CAM_CSIPHY, "CPAS registration failed rc: %d", rc);
@@ -250,9 +250,14 @@ static const struct of_device_id cam_csiphy_dt_match[] = {
 
 MODULE_DEVICE_TABLE(of, cam_csiphy_dt_match);
 
+static void cam_csiphy_device_remove__void(struct platform_device *p)
+{
+	cam_csiphy_device_remove(p);
+}
+
 static struct platform_driver csiphy_driver = {
 	.probe = cam_csiphy_platform_probe,
-	.remove = cam_csiphy_device_remove,
+	.remove = cam_csiphy_device_remove__void,
 	.driver = {
 		.name = CAMX_CSIPHY_DEV_NAME,
 		.owner = THIS_MODULE,

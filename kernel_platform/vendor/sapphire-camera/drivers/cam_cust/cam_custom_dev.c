@@ -173,9 +173,14 @@ err:
 }
 
 
+static void cam_custom_dev_remove__void(struct platform_device *p)
+{
+	cam_custom_dev_remove(p);
+}
+
 static struct platform_driver custom_driver = {
 	.probe = cam_custom_dev_probe,
-	.remove = cam_custom_dev_remove,
+	.remove = cam_custom_dev_remove__void,
 	.driver = {
 		.name = "cam_custom",
 		.of_match_table = cam_custom_dt_match,

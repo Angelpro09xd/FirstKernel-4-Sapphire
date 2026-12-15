@@ -278,9 +278,14 @@ static int led_gpio_flash_remove(struct platform_device *pdev)
 	return 0;
 }
 
+static void led_gpio_flash_remove__void(struct platform_device *p)
+{
+	led_gpio_flash_remove(p);
+}
+
 static struct platform_driver led_gpio_flash_driver = {
 	.probe = led_gpio_flash_probe,
-	.remove = led_gpio_flash_remove,
+	.remove = led_gpio_flash_remove__void,
 	.driver = {
 		   .name = LED_GPIO_FLASH_DRIVER_NAME,
 		   .owner = THIS_MODULE,

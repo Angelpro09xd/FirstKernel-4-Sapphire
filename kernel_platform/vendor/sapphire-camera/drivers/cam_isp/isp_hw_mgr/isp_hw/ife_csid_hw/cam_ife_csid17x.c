@@ -59,9 +59,14 @@ static const struct of_device_id cam_ife_csid17x_dt_match[] = {
 
 MODULE_DEVICE_TABLE(of, cam_ife_csid17x_dt_match);
 
+static void cam_ife_csid_remove__void(struct platform_device *p)
+{
+	cam_ife_csid_remove(p);
+}
+
 static struct platform_driver cam_ife_csid17x_driver = {
 	.probe = cam_ife_csid_probe,
-	.remove = cam_ife_csid_remove,
+	.remove = cam_ife_csid_remove__void,
 	.driver = {
 		.name = CAM_CSID_DRV_NAME,
 		.owner = THIS_MODULE,

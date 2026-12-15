@@ -225,9 +225,14 @@ err:
 }
 
 
+static void cam_isp_dev_remove__void(struct platform_device *p)
+{
+	cam_isp_dev_remove(p);
+}
+
 static struct platform_driver isp_driver = {
 	.probe = cam_isp_dev_probe,
-	.remove = cam_isp_dev_remove,
+	.remove = cam_isp_dev_remove__void,
 	.driver = {
 		.name = "cam_isp",
 		.owner = THIS_MODULE,

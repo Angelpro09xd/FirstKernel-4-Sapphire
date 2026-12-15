@@ -1072,7 +1072,15 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 		goto free_gpio_conf;
 
 	for (i = 0; i < gpio_array_size; i++) {
-		gpio_array[i] = of_get_gpio(of_node, i);
+		int gpio = of_get_gpio(of_node, i);
+
+		/* gpio_array is u16: do not store a negative errno as a GPIO */
+		if (gpio < 0) {
+			CAM_ERR(CAM_UTIL, "gpio[%d] lookup failed: %d", i, gpio);
+			kfree(gpio_array);
+			return gpio;
+		}
+		gpio_array[i] = gpio;
 		CAM_DBG(CAM_UTIL, "gpio_array[%d] = %d", i, gpio_array[i]);
 	}
 
@@ -1299,14 +1307,19 @@ int cam_soc_util_get_dt_properties(struct cam_hw_soc_info *soc_info)
 			soc_info->dev_name);
 		rc = 0;
 	} else {
-		soc_info->irq_line =
-			platform_get_resource_byname(soc_info->pdev,
-			IORESOURCE_IRQ, soc_info->irq_name);
-		if (!soc_info->irq_line) {
+		/* 6.18: DT IRQs are no longer platform resources */
+		int irq = platform_get_irq_byname(soc_info->pdev,
+			soc_info->irq_name);
+		if (irq <= 0) {
 			CAM_ERR(CAM_UTIL, "no irq resource");
 			rc = -ENODEV;
 			return rc;
 		}
+		soc_info->irq_line_res.start = irq;
+		soc_info->irq_line_res.end = irq;
+		soc_info->irq_line_res.name = soc_info->irq_name;
+		soc_info->irq_line_res.flags = IORESOURCE_IRQ;
+		soc_info->irq_line = &soc_info->irq_line_res;
 	}
 
 	rc = of_property_read_string_index(of_node, "compatible", 0,

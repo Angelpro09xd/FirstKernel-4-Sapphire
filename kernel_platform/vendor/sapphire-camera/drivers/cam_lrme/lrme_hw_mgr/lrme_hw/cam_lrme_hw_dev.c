@@ -46,7 +46,7 @@ static int cam_lrme_hw_dev_util_cdm_acquire(struct cam_lrme_core *lrme_core,
 	}
 
 	memset(&cdm_acquire, 0, sizeof(cdm_acquire));
-	strlcpy(cdm_acquire.identifier, "lrmecdm", sizeof("lrmecdm"));
+	strscpy(cdm_acquire.identifier, "lrmecdm", sizeof("lrmecdm"));
 	cdm_acquire.cell_index = lrme_hw->soc_info.index;
 	cdm_acquire.handle = 0;
 	cdm_acquire.userdata = hw_cdm_info;
@@ -277,9 +277,14 @@ static const struct of_device_id cam_lrme_hw_dt_match[] = {
 
 MODULE_DEVICE_TABLE(of, cam_lrme_hw_dt_match);
 
+static void cam_lrme_hw_dev_remove__void(struct platform_device *p)
+{
+	cam_lrme_hw_dev_remove(p);
+}
+
 static struct platform_driver cam_lrme_hw_driver = {
 	.probe = cam_lrme_hw_dev_probe,
-	.remove = cam_lrme_hw_dev_remove,
+	.remove = cam_lrme_hw_dev_remove__void,
 	.driver = {
 		.name = "cam_lrme_hw",
 		.owner = THIS_MODULE,

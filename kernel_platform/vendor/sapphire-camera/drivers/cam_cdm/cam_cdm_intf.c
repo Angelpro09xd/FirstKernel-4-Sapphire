@@ -699,9 +699,14 @@ end:
 	return rc;
 }
 
+static void cam_cdm_intf_remove__void(struct platform_device *p)
+{
+	cam_cdm_intf_remove(p);
+}
+
 static struct platform_driver cam_cdm_intf_driver = {
 	.probe = cam_cdm_intf_probe,
-	.remove = cam_cdm_intf_remove,
+	.remove = cam_cdm_intf_remove__void,
 	.driver = {
 	.name = "msm_cam_cdm_intf",
 	.owner = THIS_MODULE,

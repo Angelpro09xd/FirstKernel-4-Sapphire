@@ -714,9 +714,14 @@ static const struct of_device_id cam_res_mgr_dt_match[] = {
 };
 MODULE_DEVICE_TABLE(of, cam_res_mgr_dt_match);
 
+static void cam_res_mgr_remove__void(struct platform_device *p)
+{
+	cam_res_mgr_remove(p);
+}
+
 static struct platform_driver cam_res_mgr_driver = {
 	.probe = cam_res_mgr_probe,
-	.remove = cam_res_mgr_remove,
+	.remove = cam_res_mgr_remove__void,
 	.driver = {
 		.name = "cam_res_mgr",
 		.owner = THIS_MODULE,

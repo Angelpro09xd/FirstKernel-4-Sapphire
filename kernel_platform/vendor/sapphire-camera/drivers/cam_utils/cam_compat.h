@@ -8,7 +8,7 @@
 
 #include <linux/version.h>
 #include <linux/dma-buf.h>
-#include <linux/dma-iommu.h>
+#include <linux/iommu.h>
 
 #include "cam_csiphy_dev.h"
 #include "cam_cpastop_hw.h"

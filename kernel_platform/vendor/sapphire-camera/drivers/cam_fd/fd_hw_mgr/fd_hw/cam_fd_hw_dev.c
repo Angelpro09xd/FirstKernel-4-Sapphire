@@ -209,9 +209,14 @@ static const struct of_device_id cam_fd_hw_dt_match[] = {
 };
 MODULE_DEVICE_TABLE(of, cam_fd_hw_dt_match);
 
+static void cam_fd_hw_dev_remove__void(struct platform_device *p)
+{
+	cam_fd_hw_dev_remove(p);
+}
+
 static struct platform_driver cam_fd_hw_driver = {
 	.probe = cam_fd_hw_dev_probe,
-	.remove = cam_fd_hw_dev_remove,
+	.remove = cam_fd_hw_dev_remove__void,
 	.driver = {
 		.name = "cam_fd_hw",
 		.owner = THIS_MODULE,

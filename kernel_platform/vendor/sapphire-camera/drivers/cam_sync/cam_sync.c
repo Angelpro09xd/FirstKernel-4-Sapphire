@@ -963,7 +963,7 @@ static int cam_sync_media_controller_init(struct sync_device *sync_dev,
 		return -ENOMEM;
 
 	media_device_init(sync_dev->v4l2_dev.mdev);
-	strlcpy(sync_dev->v4l2_dev.mdev->model, CAM_SYNC_DEVICE_NAME,
+	strscpy(sync_dev->v4l2_dev.mdev->model, CAM_SYNC_DEVICE_NAME,
 			sizeof(sync_dev->v4l2_dev.mdev->model));
 	sync_dev->v4l2_dev.mdev->dev = &(pdev->dev);
 
@@ -1085,7 +1085,7 @@ static int cam_sync_probe(struct platform_device *pdev)
 	if (rc < 0)
 		goto register_fail;
 
-	strlcpy(sync_dev->vdev->name, CAM_SYNC_NAME,
+	strscpy(sync_dev->vdev->name, CAM_SYNC_NAME,
 				sizeof(sync_dev->vdev->name));
 	sync_dev->vdev->release  = video_device_release;
 	sync_dev->vdev->fops     = &cam_sync_v4l2_fops;
@@ -1161,9 +1161,14 @@ static struct platform_device cam_sync_device = {
 	.id = -1,
 };
 
+static void cam_sync_remove__void(struct platform_device *p)
+{
+	cam_sync_remove(p);
+}
+
 static struct platform_driver cam_sync_driver = {
 	.probe = cam_sync_probe,
-	.remove = cam_sync_remove,
+	.remove = cam_sync_remove__void,
 	.driver = {
 		.name = "cam_sync",
 		.owner = THIS_MODULE,

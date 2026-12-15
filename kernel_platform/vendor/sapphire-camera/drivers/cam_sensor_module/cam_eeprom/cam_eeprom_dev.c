@@ -136,7 +136,7 @@ static int cam_eeprom_init_subdev(struct cam_eeprom_ctrl_t *e_ctrl)
 
 	e_ctrl->v4l2_dev_str.internal_ops = &cam_eeprom_internal_ops;
 	e_ctrl->v4l2_dev_str.ops = &cam_eeprom_subdev_ops;
-	strlcpy(e_ctrl->device_name, CAM_EEPROM_NAME,
+	strscpy(e_ctrl->device_name, CAM_EEPROM_NAME,
 		sizeof(e_ctrl->device_name));
 	e_ctrl->v4l2_dev_str.name = e_ctrl->device_name;
 	e_ctrl->v4l2_dev_str.sd_flags =
@@ -521,6 +521,11 @@ static const struct of_device_id cam_eeprom_dt_match[] = {
 
 MODULE_DEVICE_TABLE(of, cam_eeprom_dt_match);
 
+static void cam_eeprom_platform_driver_remove__void(struct platform_device *p)
+{
+	cam_eeprom_platform_driver_remove(p);
+}
+
 static struct platform_driver cam_eeprom_platform_driver = {
 	.driver = {
 		.name = "qcom,eeprom",
@@ -529,7 +534,7 @@ static struct platform_driver cam_eeprom_platform_driver = {
 		.suppress_bind_attrs = true,
 	},
 	.probe = cam_eeprom_platform_driver_probe,
-	.remove = cam_eeprom_platform_driver_remove,
+	.remove = cam_eeprom_platform_driver_remove__void,
 };
 
 static const struct i2c_device_id cam_eeprom_i2c_id[] = {
@@ -537,14 +542,29 @@ static const struct i2c_device_id cam_eeprom_i2c_id[] = {
 	{ }
 };
 
+static void cam_eeprom_i2c_driver_remove__void(struct i2c_client *p)
+{
+	cam_eeprom_i2c_driver_remove(p);
+}
+
+static int cam_eeprom_i2c_driver_probe__p1(struct i2c_client *c)
+{
+	return cam_eeprom_i2c_driver_probe(c, i2c_client_get_device_id(c));
+}
+
 static struct i2c_driver cam_eeprom_i2c_driver = {
 	.id_table = cam_eeprom_i2c_id,
-	.probe  = cam_eeprom_i2c_driver_probe,
-	.remove = cam_eeprom_i2c_driver_remove,
+	.probe = cam_eeprom_i2c_driver_probe__p1,
+	.remove = cam_eeprom_i2c_driver_remove__void,
 	.driver = {
 		.name = "msm_eeprom",
 	},
 };
+
+static void cam_eeprom_spi_driver_remove__void(struct spi_device *p)
+{
+	cam_eeprom_spi_driver_remove(p);
+}
 
 static struct spi_driver cam_eeprom_spi_driver = {
 	.driver = {
@@ -553,7 +573,7 @@ static struct spi_driver cam_eeprom_spi_driver = {
 		.of_match_table = cam_eeprom_dt_match,
 	},
 	.probe = cam_eeprom_spi_driver_probe,
-	.remove = cam_eeprom_spi_driver_remove,
+	.remove = cam_eeprom_spi_driver_remove__void,
 };
 int cam_eeprom_driver_init(void)
 {

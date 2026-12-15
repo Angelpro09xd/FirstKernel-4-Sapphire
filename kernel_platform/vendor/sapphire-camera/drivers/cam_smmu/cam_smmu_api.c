@@ -15,7 +15,7 @@
 #include <linux/workqueue.h>
 #include <linux/genalloc.h>
 #include <linux/debugfs.h>
-#include <linux/dma-iommu.h>
+#include <linux/iommu.h>
 #include <soc/qcom/secure_buffer.h>
 
 #include <media/cam_req_mgr.h>
@@ -1439,7 +1439,7 @@ int cam_smmu_alloc_firmware(int32_t smmu_hdl,
 		firmware_start,
 		(phys_addr_t) icp_fw.fw_hdl,
 		firmware_len,
-		IOMMU_READ|IOMMU_WRITE|IOMMU_PRIV);
+		IOMMU_READ|IOMMU_WRITE|IOMMU_PRIV, GFP_KERNEL);
 
 	if (rc) {
 		CAM_ERR(CAM_SMMU, "Failed to map FW into IOMMU");
@@ -1587,7 +1587,7 @@ int cam_smmu_alloc_qdss(int32_t smmu_hdl,
 		qdss_start,
 		qdss_phy_addr,
 		qdss_len,
-		IOMMU_READ|IOMMU_WRITE);
+		IOMMU_READ|IOMMU_WRITE, GFP_KERNEL);
 
 	if (rc) {
 		CAM_ERR(CAM_SMMU, "Failed to map QDSS into IOMMU");
@@ -1872,7 +1872,7 @@ int cam_smmu_reserve_sec_heap(int32_t smmu_hdl,
 		sec_heap_iova,
 		secheap_buf->table->sgl,
 		secheap_buf->table->orig_nents,
-		prot);
+		prot, GFP_KERNEL);
 	if (size != sec_heap_iova_len) {
 		CAM_ERR(CAM_SMMU,
 			"IOMMU mapping failed size=%zu, sec_heap_iova_len=%zu",
@@ -2023,7 +2023,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 			prot |= IOMMU_CACHE;
 
 		size = iommu_map_sg(domain, iova, table->sgl, table->orig_nents,
-				prot);
+				prot, GFP_KERNEL);
 
 		if (size < 0) {
 			CAM_ERR(CAM_SMMU, "IOMMU mapping failed");
@@ -2505,8 +2505,8 @@ static int cam_smmu_alloc_scratch_buffer_add_to_list(int idx,
 		iova,
 		table->sgl,
 		table->nents,
-		iommu_dir) != virt_len) {
-		CAM_ERR(CAM_SMMU, "iommu_map_sg() failed");
+		iommu_dir, GFP_KERNEL) != virt_len) {
+		CAM_ERR(CAM_SMMU, "iommu_map_sg(, GFP_KERNEL) failed");
 		goto err_iommu_map;
 	}
 
@@ -4171,9 +4171,14 @@ static int cam_smmu_remove(struct platform_device *pdev)
 	return 0;
 }
 
+static void cam_smmu_remove__void(struct platform_device *p)
+{
+	cam_smmu_remove(p);
+}
+
 static struct platform_driver cam_smmu_driver = {
 	.probe = cam_smmu_probe,
-	.remove = cam_smmu_remove,
+	.remove = cam_smmu_remove__void,
 	.driver = {
 		.name = "msm_cam_smmu",
 		.owner = THIS_MODULE,

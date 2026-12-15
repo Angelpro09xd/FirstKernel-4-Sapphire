@@ -213,9 +213,14 @@ static const struct of_device_id cam_lrme_dt_match[] = {
 	{}
 };
 
+static void cam_lrme_dev_remove__void(struct platform_device *p)
+{
+	cam_lrme_dev_remove(p);
+}
+
 static struct platform_driver cam_lrme_driver = {
 	.probe = cam_lrme_dev_probe,
-	.remove = cam_lrme_dev_remove,
+	.remove = cam_lrme_dev_remove__void,
 	.driver = {
 		.name = "cam_lrme",
 		.owner = THIS_MODULE,

@@ -176,9 +176,14 @@ err:
 	return rc;
 }
 
+static void cam_jpeg_dev_remove__void(struct platform_device *p)
+{
+	cam_jpeg_dev_remove(p);
+}
+
 static struct platform_driver jpeg_driver = {
 	.probe = cam_jpeg_dev_probe,
-	.remove = cam_jpeg_dev_remove,
+	.remove = cam_jpeg_dev_remove__void,
 	.driver = {
 		.name = "cam_jpeg",
 		.owner = THIS_MODULE,

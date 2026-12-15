@@ -131,7 +131,7 @@ static int cam_ois_init_subdev_param(struct cam_ois_ctrl_t *o_ctrl)
 
 	o_ctrl->v4l2_dev_str.internal_ops = &cam_ois_internal_ops;
 	o_ctrl->v4l2_dev_str.ops = &cam_ois_subdev_ops;
-	strlcpy(o_ctrl->device_name, CAM_OIS_NAME,
+	strscpy(o_ctrl->device_name, CAM_OIS_NAME,
 		sizeof(o_ctrl->device_name));
 	o_ctrl->v4l2_dev_str.name = o_ctrl->device_name;
 	o_ctrl->v4l2_dev_str.sd_flags =
@@ -358,6 +358,11 @@ static const struct of_device_id cam_ois_dt_match[] = {
 
 MODULE_DEVICE_TABLE(of, cam_ois_dt_match);
 
+static void cam_ois_platform_driver_remove__void(struct platform_device *p)
+{
+	cam_ois_platform_driver_remove(p);
+}
+
 static struct platform_driver cam_ois_platform_driver = {
 	.driver = {
 		.name = "qcom,ois",
@@ -365,17 +370,27 @@ static struct platform_driver cam_ois_platform_driver = {
 		.of_match_table = cam_ois_dt_match,
 	},
 	.probe = cam_ois_platform_driver_probe,
-	.remove = cam_ois_platform_driver_remove,
+	.remove = cam_ois_platform_driver_remove__void,
 };
 static const struct i2c_device_id cam_ois_i2c_id[] = {
 	{ "msm_ois", (kernel_ulong_t)NULL},
 	{ }
 };
 
+static void cam_ois_i2c_driver_remove__void(struct i2c_client *p)
+{
+	cam_ois_i2c_driver_remove(p);
+}
+
+static int cam_ois_i2c_driver_probe__p1(struct i2c_client *c)
+{
+	return cam_ois_i2c_driver_probe(c, i2c_client_get_device_id(c));
+}
+
 static struct i2c_driver cam_ois_i2c_driver = {
 	.id_table = cam_ois_i2c_id,
-	.probe  = cam_ois_i2c_driver_probe,
-	.remove = cam_ois_i2c_driver_remove,
+	.probe = cam_ois_i2c_driver_probe__p1,
+	.remove = cam_ois_i2c_driver_remove__void,
 	.driver = {
 		.name = "msm_ois",
 	},

@@ -108,7 +108,7 @@ static int cam_sensor_init_subdev_params(struct cam_sensor_ctrl_t *s_ctrl)
 		&cam_sensor_internal_ops;
 	s_ctrl->v4l2_dev_str.ops =
 		&cam_sensor_subdev_ops;
-	strlcpy(s_ctrl->device_name, CAMX_SENSOR_DEV_NAME,
+	strscpy(s_ctrl->device_name, CAMX_SENSOR_DEV_NAME,
 		sizeof(s_ctrl->device_name));
 	s_ctrl->v4l2_dev_str.name =
 		s_ctrl->device_name;
@@ -371,6 +371,11 @@ free_s_ctrl:
 
 MODULE_DEVICE_TABLE(of, cam_sensor_driver_dt_match);
 
+static void cam_sensor_platform_remove__void(struct platform_device *p)
+{
+	cam_sensor_platform_remove(p);
+}
+
 static struct platform_driver cam_sensor_platform_driver = {
 	.probe = cam_sensor_driver_platform_probe,
 	.driver = {
@@ -379,7 +384,7 @@ static struct platform_driver cam_sensor_platform_driver = {
 		.of_match_table = cam_sensor_driver_dt_match,
 		.suppress_bind_attrs = true,
 	},
-	.remove = cam_sensor_platform_remove,
+	.remove = cam_sensor_platform_remove__void,
 };
 
 static const struct i2c_device_id i2c_id[] = {
@@ -387,10 +392,20 @@ static const struct i2c_device_id i2c_id[] = {
 	{ }
 };
 
+static void cam_sensor_driver_i2c_remove__void(struct i2c_client *p)
+{
+	cam_sensor_driver_i2c_remove(p);
+}
+
+static int cam_sensor_driver_i2c_probe__p1(struct i2c_client *c)
+{
+	return cam_sensor_driver_i2c_probe(c, i2c_client_get_device_id(c));
+}
+
 static struct i2c_driver cam_sensor_driver_i2c = {
 	.id_table = i2c_id,
-	.probe = cam_sensor_driver_i2c_probe,
-	.remove = cam_sensor_driver_i2c_remove,
+	.probe = cam_sensor_driver_i2c_probe__p1,
+	.remove = cam_sensor_driver_i2c_remove__void,
 	.driver = {
 		.name = SENSOR_DRIVER_I2C,
 	},

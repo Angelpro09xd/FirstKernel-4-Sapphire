@@ -2134,7 +2134,7 @@ int cam_hw_cdm_probe(struct platform_device *pdev)
 
 		init_completion(&cdm_core->bl_fifo[i].bl_complete);
 
-		len = strlcpy(work_q_name, cdm_core->name,
+		len = strscpy(work_q_name, cdm_core->name,
 				sizeof(cdm_core->name));
 		snprintf(work_q_name + len, sizeof(work_q_name) - len, "%d", i);
 		cdm_core->bl_fifo[i].work_queue = alloc_workqueue(work_q_name,
@@ -2160,7 +2160,7 @@ int cam_hw_cdm_probe(struct platform_device *pdev)
 	cpas_parms.cell_index = cdm_hw->soc_info.index;
 	cpas_parms.dev = &pdev->dev;
 	cpas_parms.userdata = cdm_hw_intf;
-	strlcpy(cpas_parms.identifier, cdm_hw->soc_info.label_name,
+	strscpy(cpas_parms.identifier, cdm_hw->soc_info.label_name,
 		CAM_HW_IDENTIFIER_LENGTH);
 	rc = cam_cpas_register_client(&cpas_parms);
 	if (rc) {
@@ -2368,9 +2368,14 @@ int cam_hw_cdm_remove(struct platform_device *pdev)
 	return 0;
 }
 
+static void cam_hw_cdm_remove__void(struct platform_device *p)
+{
+	cam_hw_cdm_remove(p);
+}
+
 static struct platform_driver cam_hw_cdm_driver = {
 	.probe = cam_hw_cdm_probe,
-	.remove = cam_hw_cdm_remove,
+	.remove = cam_hw_cdm_remove__void,
 	.driver = {
 		.name = "msm_cam_cdm",
 		.owner = THIS_MODULE,
