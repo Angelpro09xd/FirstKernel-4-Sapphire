@@ -1459,12 +1459,9 @@ static int fts_parse_dt(struct device *dev, struct fts_ts_platform_data *pdata)
 	}
 
 	/* reset, irq, avdd gpio info */
-	pdata->reset_gpio = of_get_named_gpio_flags(np, "focaltech,reset-gpio",
-						0, &pdata->reset_gpio_flags);
-	pdata->irq_gpio = of_get_named_gpio_flags(np, "focaltech,irq-gpio",
-					  0, &pdata->irq_gpio_flags);
-	pdata->avdd_gpio = of_get_named_gpio_flags(np, "focaltech,avdd-gpio",
-					  0, &pdata->avdd_gpio_flags);
+	pdata->reset_gpio = (pdata->reset_gpio_flags = 0, of_get_named_gpio(np, "focaltech,reset-gpio", 0));
+	pdata->irq_gpio = (pdata->irq_gpio_flags = 0, of_get_named_gpio(np, "focaltech,irq-gpio", 0));
+	pdata->avdd_gpio = (pdata->avdd_gpio_flags = 0, of_get_named_gpio(np, "focaltech,avdd-gpio", 0));
 
 	ret = of_property_read_u32(np, "focaltech,max-touch-number", &temp_val);
 	if (ret < 0) {
@@ -2447,8 +2444,9 @@ static const struct dev_pm_ops fts_dev_pm_ops = {
 /*****************************************************************************
 * TP Driver
 *****************************************************************************/
-static int fts_ts_probe(struct i2c_client *client, const struct i2c_device_id *id)
+static int fts_ts_probe(struct i2c_client *client)
 {
+	const struct i2c_device_id *id = i2c_client_get_device_id(client);
 	int ret = 0;
 	struct fts_ts_data *ts_data = NULL;
 
@@ -2485,9 +2483,9 @@ static int fts_ts_probe(struct i2c_client *client, const struct i2c_device_id *i
 	return 0;
 }
 
-static int fts_ts_remove(struct i2c_client *client)
+static void fts_ts_remove(struct i2c_client *client)
 {
-	return fts_ts_remove_entry(i2c_get_clientdata(client));
+	return;
 }
 
 static const struct i2c_device_id fts_ts_id[] = {
