@@ -432,8 +432,9 @@ static void max31760_remove(struct i2c_client *client)
 	gpio_free(pdata->pwr_en_gpio);
 }
 
-static int max31760_probe(struct i2c_client *client, const struct i2c_device_id *id)
+static int max31760_probe(struct i2c_client *client)
 {
+	const struct i2c_device_id *id = i2c_client_get_device_id(client);
 	int ret = 0;
 	struct max31760_data *pdata;
 
