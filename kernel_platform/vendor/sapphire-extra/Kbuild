@@ -1,0 +1,60 @@
+# Sapphire-specific drivers ported from the 5.15 tree (charging, USB-PD, touch).
+XS := $(SX)
+
+obj-m += miev.o
+miev-y := miev/midevice.o miev/mievent.o
+
+obj-m += qpnp-smb5-main.o
+qpnp-smb5-main-y := qcom-psy/step-chg-jeita.o qcom-psy/battery.o qcom-psy/qpnp-smb5.o \
+	qcom-psy/smb5-lib.o qcom-psy/storm-watch.o qcom-psy/schgm-flash.o \
+	qcom-psy/battery-profile-loader.o qcom-psy/smb5-iio.o qcom-psy/smbx-get-chan.o
+
+obj-m += qcom-qpnp-qg.o
+qcom-qpnp-qg-y := qcom-psy/qpnp-qg.o qcom-psy/qg-battery-profile-loader.o qcom-psy/qg-util.o \
+	qcom-psy/qg-soc.o qcom-psy/qg-sdam.o qcom-psy/qg-battery-profile.o \
+	qcom-psy/qg-profile-lib.o qcom-psy/fg-alg.o
+
+obj-m += usbpd.o
+usbpd-y := usbpd/policy_engine.o
+obj-m += qpnp-pdphy.o
+qpnp-pdphy-y := usbpd/qpnp-pdphy-drv.o
+
+obj-m += sc8541_charger.o
+sc8541_charger-y := sc8541/sc8541_charger.o
+obj-m += bq25960_charger.o
+bq25960_charger-y := bq25960/bq25960_charger.o
+obj-m += cp_qc30.o
+cp_qc30-y := cp_qc30/cp_qc30.o
+obj-m += xm_smart_chg.o
+xm_smart_chg-y := xm_smart_chg/xm_smart_chg-drv.o
+
+obj-m += xiaomi_touch_game.o
+xiaomi_touch_game-y := xiaomi_touch/xiaomi_touch.o
+obj-m += lct_tp.o
+lct_tp-y := lct_tp/lct_tp_info.o lct_tp/lct_tp_work.o lct_tp/lct_tp_selftest.o \
+	lct_tp/lct_tp_grip_area.o lct_tp/lct_tp_palm.o lct_tp/lct_tp_gesture.o
+obj-m += focaltech_ts_i2c.o
+focaltech_ts_i2c-y := focaltech/focaltech_core.o focaltech/focaltech_ex_fun.o \
+	focaltech/focaltech_ex_mode.o focaltech/focaltech_gesture.o \
+	focaltech/focaltech_esdcheck.o focaltech/focaltech_point_report_check.o \
+	focaltech/focaltech_i2c.o focaltech/focaltech_flash.o \
+	focaltech/focaltech_flash/focaltech_upgrade_ft5452j.o \
+	focaltech/focaltech_test/focaltech_test.o focaltech/focaltech_test/focaltech_test_ini.o \
+	focaltech/focaltech_test/supported_ic/focaltech_test_ft5452.o
+
+ccflags-y += -std=gnu11 -I$(XS)/include -I$(XS)/include/uapi -I$(XS)/qcom-psy
+ccflags-y += -I$(XS)/miev/include -I$(XS)/lct_tp -I$(XS)/xiaomi_touch -I$(XS)/xiaomi_touch/include
+ccflags-y += -I$(SOC)/include -I$(SOC)/include/uapi
+ccflags-y += -DCONFIG_MIEV_MODULE=1 -DLCT_TP_COMBINED_MODULE
+ccflags-y += -DCONFIG_QPNP_SMB5=1 -DCONFIG_QPNP_QG=1 -DCONFIG_USB_PD_POLICY=1 -DCONFIG_QPNP_USB_PDPHY=1
+ccflags-y += -Wno-format -Wno-implicit-fallthrough -Wno-missing-prototypes -Wno-missing-declarations \
+	-Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable
+
+obj-m += pd_policy_manager.o
+pd_policy_manager-y := pdpm/pd_policy_manager-drv.o
+ccflags-y += -I$(XS)/pdpm
+
+obj-m += sapphire_reboot_reason.o
+sapphire_reboot_reason-y := reset/sapphire_reboot_reason.o
+CFLAGS_reset/sapphire_reboot_reason.o += -DCONFIG_INPUT_QPNP_POWER_ON_MODULE=1
+ccflags-y += -DCONFIG_QCOM_PANEL_EVENT_NOTIFIER_MODULE=1 -DCONFIG_IPC_LOGGING_MODULE=1
