@@ -4,6 +4,7 @@
  * Copyright (C) 2020 ST Microelectronics S.A.
  */
 #define DEBUG
+#include "tlmm_gpio.h"
 #include <linux/kernel.h>
 #include <linux/module.h>
 
@@ -1713,7 +1714,9 @@ static int stick_platform_probe(struct platform_device *pdev)
 	}
 
 	init_waitqueue_head(&stick_wait);
-	sd->gpiod = gpio_to_desc(STICK_ONEWIRE_GPIO);
+	sd->gpiod = tlmm_gpio_desc(66);
+	if (!sd->gpiod)
+		return -EPROBE_DEFER;
 
 	// save the stick_device struct in platform_device
 	dev_set_drvdata(dev, sd);
@@ -1745,7 +1748,7 @@ static int stick_platform_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int stick_platform_remove(struct platform_device *pdev)
+static void stick_platform_remove(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct stick_device *sd;
@@ -1760,7 +1763,7 @@ static int stick_platform_remove(struct platform_device *pdev)
 	devm_kfree(dev, sd);
 	dev_set_drvdata(dev, NULL);
 
-	return 0;
+	return;
 }
 
 static const struct of_device_id stick_dev_of_match[] = {

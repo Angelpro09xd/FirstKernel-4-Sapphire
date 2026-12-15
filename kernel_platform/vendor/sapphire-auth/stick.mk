@@ -1,7 +1,7 @@
 # stick_verify.ko (STMicroelectronics STICK ST1Wire + stickapi + libstickcrypto)
 obj-m += stick_verify.o
 
-STICK_CFLAGS := \
+STICK_CFLAGS := -include $(SX)/stick_alloc_decl.h \
     -DLTC_NOTHING \
     -DLTC_NO_FILE \
     -DLTC_RIJNDAEL \

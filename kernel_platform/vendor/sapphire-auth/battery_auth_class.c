@@ -188,7 +188,7 @@ static int onewire_gpio_probe(struct platform_device *pdev)
 {
 	enum gpiod_flags gflags = GPIOD_OUT_LOW_OPEN_DRAIN;
 
-	auth_class = class_create(THIS_MODULE, "battery_auth");
+	auth_class = class_create("battery_auth");
 	if (IS_ERR(auth_class)) {
 		pr_err("Unable to create auth class(%d)\n",
 			  PTR_ERR(auth_class));

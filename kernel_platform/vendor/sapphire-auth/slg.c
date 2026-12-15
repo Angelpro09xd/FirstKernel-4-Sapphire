@@ -769,7 +769,7 @@ static int sha256_compute(const unsigned char *data, unsigned int datalen,
 			  unsigned char *digest)
 {
 	struct crypto_shash *alg;
-	char *hash_alg_name = "sha256-generic";
+	char *hash_alg_name = "sha256";
 	int ret;
 
 	struct sdesc {
@@ -1139,9 +1139,9 @@ static int slg_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int slg_remove(struct platform_device *pdev)
+static void slg_remove(struct platform_device *pdev)
 {
-	return 0;
+	return;
 }
 
 static const struct of_device_id slg_of_ids[] = {

@@ -21,6 +21,7 @@ when           who     what, where, why
  * Huaqin battery_secrete/ds28e30.c (linastorvaldz gold / picasso09 moon).
  */
 
+#include "tlmm_gpio.h"
 #include <linux/slab.h>		/* kfree() */
 #include <linux/module.h>
 #include <linux/err.h>
@@ -432,8 +433,8 @@ unsigned short docrc16(unsigned short data)
 ///
 static __always_inline void ds28e30_power_up(void)
 {
-	if (!gpiod_get_raw_value(gpio_to_desc(DS_POWER_GPIO))) {
-		gpiod_direction_output_raw(gpio_to_desc(DS_POWER_GPIO), 1);
+	if (!gpiod_get_raw_value(tlmm_gpio_desc(65))) {
+		gpiod_direction_output_raw(tlmm_gpio_desc(65), 1);
 		ds_info("power up ds28e30\n");
 		DS_WAIT_MS(DS_RETRY_WAIT_MS);
 	}
@@ -2370,11 +2371,11 @@ static int ds28e30_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int ds28e30_remove(struct platform_device *pdev)
+static void ds28e30_remove(struct platform_device *pdev)
 {
 	kfree(platform_get_drvdata(pdev));
 
-	return 0;
+	return;
 }
 
 

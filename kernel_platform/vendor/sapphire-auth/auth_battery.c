@@ -190,7 +190,7 @@ static int auth_iio_write_raw(struct iio_dev *indio_dev,
 }
 
 static int auth_iio_of_xlate(struct iio_dev *indio_dev,
-				const struct of_phandle_args *iiospec)
+				const struct fwnode_reference_args *iiospec)
 {
 	struct auth_data *info = iio_priv(indio_dev);
 	struct iio_chan_spec *iio_chan = info->iio_chan;
@@ -207,7 +207,7 @@ static int auth_iio_of_xlate(struct iio_dev *indio_dev,
 static const struct iio_info auth_iio_info = {
 	.read_raw	= auth_iio_read_raw,
 	.write_raw	= auth_iio_write_raw,
-	.of_xlate	= auth_iio_of_xlate,
+	.fwnode_xlate	= auth_iio_of_xlate,
 };
 
 static int auth_iio_init(struct auth_data *info)
@@ -335,7 +335,7 @@ static int lc_auth_battery_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int lc_auth_battery_remove(struct platform_device *pdev)
+static void lc_auth_battery_remove(struct platform_device *pdev)
 {
 	int i = 0;
 
@@ -348,7 +348,7 @@ static int lc_auth_battery_remove(struct platform_device *pdev)
 
 	kfree(g_info);
 
-	return 0;
+	return;
 }
 
 static const struct of_device_id auth_battery_dt_match[] = {
