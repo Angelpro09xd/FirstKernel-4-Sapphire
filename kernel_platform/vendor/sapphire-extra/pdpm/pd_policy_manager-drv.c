@@ -1422,7 +1422,7 @@ static int usbpd_pm_probe(struct platform_device *pdev)
 	return ret;
 }
 
-static int usbpd_pm_remove(struct platform_device *pdev)
+static void usbpd_pm_remove(struct platform_device *pdev)
 {
 	struct usbpd_pm *pdpm = platform_get_drvdata(pdev);
 
@@ -1430,7 +1430,7 @@ static int usbpd_pm_remove(struct platform_device *pdev)
 	cancel_delayed_work(&pdpm->pm_work);
 	cancel_work_sync(&pdpm->usb_psy_change_work);
 
-	return 0;
+	return;
 }
 
 static const struct of_device_id usbpd_pm_of_match[] = {

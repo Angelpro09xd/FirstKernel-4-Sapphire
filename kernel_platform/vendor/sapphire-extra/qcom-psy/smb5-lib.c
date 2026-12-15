@@ -1349,7 +1349,7 @@ static void smblib_uusb_removal(struct smb_charger *chg)
 	chg->uusb_apsd_rerun_done = false;
 	chg->chg_param.forced_main_fcc = 0;
 
-	del_timer_sync(&chg->apsd_timer);
+	timer_delete_sync(&chg->apsd_timer);
 	chg->apsd_ext_timeout = false;
 
 	/* write back the default FLOAT charger configuration */
@@ -6578,7 +6578,7 @@ irqreturn_t smb5_usb_source_change_irq_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-enum alarmtimer_restart smblib_lpd_recheck_timer(struct alarm *alarm,
+void smblib_lpd_recheck_timer(struct alarm *alarm,
 						ktime_t time)
 {
 	int val;
@@ -6592,7 +6592,7 @@ enum alarmtimer_restart smblib_lpd_recheck_timer(struct alarm *alarm,
 		if (rc < 0) {
 			smblib_err(chg, "Couldn't write 0x%02x to TYPE_C_INTRPT_ENB_SOFTWARE_CTRL rc=%d\n",
 				val, rc);
-			return ALARMTIMER_NORESTART;
+			return;
 		}
 		chg->moisture_present = false;
 		power_supply_changed(chg->usb_psy);
@@ -6603,14 +6603,14 @@ enum alarmtimer_restart smblib_lpd_recheck_timer(struct alarm *alarm,
 		if (rc < 0) {
 			smblib_err(chg, "Couldn't set TYPE_C_INTERRUPT_EN_CFG_2_REG rc=%d\n",
 					rc);
-			return ALARMTIMER_NORESTART;
+			return;
 		}
 	}
 
 	chg->lpd_stage = LPD_STAGE_NONE;
 	chg->lpd_reason = LPD_NONE;
 
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 #define RSBU_K_300K_UV	3000000
@@ -7119,7 +7119,7 @@ static void typec_src_removal(struct smb_charger *chg)
 	chg->detect_low_power_qc3_charger = false;
 	chg->high_vbus_detected = false;
 
-	del_timer_sync(&chg->apsd_timer);
+	timer_delete_sync(&chg->apsd_timer);
 	chg->apsd_ext_timeout = false;
 }
 
@@ -7471,7 +7471,7 @@ static void dcin_aicl_work(struct work_struct *work)
 	dcin_aicl(chg);
 }
 
-static enum alarmtimer_restart dcin_aicl_alarm_cb(struct alarm *alarm,
+static void dcin_aicl_alarm_cb(struct alarm *alarm,
 							ktime_t now)
 {
 	struct smb_charger *chg = container_of(alarm, struct smb_charger,
@@ -7482,7 +7482,7 @@ static enum alarmtimer_restart dcin_aicl_alarm_cb(struct alarm *alarm,
 	pm_stay_awake(chg->dev);
 	schedule_work(&chg->dcin_aicl_work);
 
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void dcin_icl_decrement(struct smb_charger *chg)
@@ -8388,7 +8388,7 @@ out:
 	vote(chg->awake_votable, MOISTURE_VOTER, false, 0);
 }
 
-static enum alarmtimer_restart moisture_protection_alarm_cb(struct alarm *alarm,
+static void moisture_protection_alarm_cb(struct alarm *alarm,
 							ktime_t now)
 {
 	struct smb_charger *chg = container_of(alarm, struct smb_charger,
@@ -8401,7 +8401,7 @@ static enum alarmtimer_restart moisture_protection_alarm_cb(struct alarm *alarm,
 	pm_stay_awake(chg->dev);
 	schedule_work(&chg->moisture_protection_work);
 
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void smblib_chg_termination_work(struct work_struct *work)
@@ -8554,7 +8554,7 @@ out:
 	vote(chg->awake_votable, CHG_TERMINATION_VOTER, false, 0);
 }
 
-static enum alarmtimer_restart chg_termination_alarm_cb(struct alarm *alarm,
+static void chg_termination_alarm_cb(struct alarm *alarm,
 								ktime_t now)
 {
 	struct smb_charger *chg = container_of(alarm, struct smb_charger,
@@ -8567,7 +8567,7 @@ static enum alarmtimer_restart chg_termination_alarm_cb(struct alarm *alarm,
 	pm_stay_awake(chg->dev);
 	schedule_work(&chg->chg_termination_work);
 
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void apsd_timer_cb(struct timer_list *tm)
@@ -9285,7 +9285,7 @@ int smblib_deinit(struct smb_charger *chg)
 			alarm_cancel(&chg->chg_termination_alarm);
 			cancel_work_sync(&chg->chg_termination_work);
 		}
-		del_timer_sync(&chg->apsd_timer);
+		timer_delete_sync(&chg->apsd_timer);
 		cancel_work_sync(&chg->bms_update_work);
 		cancel_work_sync(&chg->jeita_update_work);
 		cancel_work_sync(&chg->pl_update_work);

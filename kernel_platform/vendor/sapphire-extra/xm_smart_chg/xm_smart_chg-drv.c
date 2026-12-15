@@ -826,7 +826,7 @@ int xm_smart_chg_register_panel_notifier(void)
 		return ret;
 
 	cookie = panel_event_notifier_register(PANEL_EVENT_NOTIFICATION_PRIMARY,
-			PANEL_EVENT_NOTIFIER_CLIENT_XM_SMART_CHG, prim_panel,
+			PANEL_EVENT_NOTIFIER_CLIENT_PRIMARY_CHG, prim_panel,
 			screen_state_for_xm_smart_chg_callback, NULL);
 	if (IS_ERR(cookie)) {
 		pr_err("%s:Failed to register for prim_panel events\n", __func__);
@@ -970,7 +970,7 @@ static int xm_smart_chg_iio_write_raw(struct iio_dev *indio_dev,
 }
 
 static int xm_smart_chg_iio_of_xlate(struct iio_dev *indio_dev,
-		const struct of_phandle_args *iiospec)
+		const struct fwnode_reference_args *iiospec)
 {
 	struct iio_chan_spec *iio_chan = info->iio_chan;
 	int i = 0;
@@ -990,7 +990,7 @@ static int xm_smart_chg_iio_of_xlate(struct iio_dev *indio_dev,
 static const struct iio_info xm_smart_chg_iio_info = {
 	.read_raw	= xm_smart_chg_iio_read_raw,
 	.write_raw	= xm_smart_chg_iio_write_raw,
-	.of_xlate	= xm_smart_chg_iio_of_xlate,
+	.fwnode_xlate	= xm_smart_chg_iio_of_xlate,
 };
 
 static int xm_smart_chg_init_iio(struct xm_smart_chg_info *chip)
@@ -1128,10 +1128,10 @@ static int xm_smart_chg_probe(struct platform_device *pdev)
 	return ret;
 }
 
-static int xm_smart_chg_remove(struct platform_device *pdev)
+static void xm_smart_chg_remove(struct platform_device *pdev)
 {
 	pr_err("%s ++\n", __func__);
-	return 0;
+	return;
 }
 
 static const struct of_device_id xm_smart_chg_of_ids[] = {

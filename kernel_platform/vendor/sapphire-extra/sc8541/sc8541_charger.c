@@ -813,7 +813,7 @@ static int sc8541_register_interrupt(struct sc8541_chip *sc)
     int ret;
 
     if (gpio_is_valid(sc->irq_gpio)) {
-        ret = gpio_request_one(sc->irq_gpio, GPIOF_DIR_IN,"sc8541_irq");
+        ret = gpio_request_one(sc->irq_gpio, GPIOF_IN,"sc8541_irq");
         if (ret) {
             dev_err(sc->dev,"failed to request sc8541_irq\n");
             return -EINVAL;
@@ -935,7 +935,7 @@ static int sc8541_charger_is_writeable(struct power_supply *psy,
 static int sc8541_psy_register(struct sc8541_chip *sc)
 {
     sc->psy_cfg.drv_data = sc;
-    sc->psy_cfg.of_node = sc->dev->of_node;
+    sc->psy_cfg.fwnode = of_fwnode_handle(sc->dev->of_node);
 
     sc->psy_desc.name = sc8541_psy_name[sc->mode];
 
@@ -1100,7 +1100,7 @@ static int sc8541_iio_read_raw(struct iio_dev *indio_dev,
 
 
 static int sc8541_iio_of_xlate(struct iio_dev *indio_dev,
-				const struct of_phandle_args *iiospec)
+				const struct fwnode_reference_args *iiospec)
 {
 	struct sc8541_chip *sc = iio_priv(indio_dev);
 	struct iio_chan_spec *iio_chan = sc->iio_chan;
@@ -1117,7 +1117,7 @@ static int sc8541_iio_of_xlate(struct iio_dev *indio_dev,
 static const struct iio_info sc8541_iio_info = {
 	.read_raw	= sc8541_iio_read_raw,
 	.write_raw	= sc8541_iio_write_raw,
-	.of_xlate	= sc8541_iio_of_xlate,
+	.fwnode_xlate	= sc8541_iio_of_xlate,
 };
 
 static int sc8541_init_iio_psy(struct sc8541_chip *chip)
@@ -1301,9 +1301,9 @@ static struct of_device_id sc8541_charger_match_table[] = {
     {},
 };
 
-static int sc8541_charger_probe(struct i2c_client *client,
-                    const struct i2c_device_id *id)
+static int sc8541_charger_probe(struct i2c_client *client)
 {
+	const struct i2c_device_id *id = i2c_client_get_device_id(client);
     struct sc8541_chip *sc;
     const struct of_device_id *match;
     struct device_node *node = client->dev.of_node;
@@ -1418,13 +1418,13 @@ err_regmap_field:
 }
 
 
-static int sc8541_charger_remove(struct i2c_client *client)
+static void sc8541_charger_remove(struct i2c_client *client)
 {
     struct sc8541_chip *sc = i2c_get_clientdata(client);
 
     power_supply_unregister(sc->psy);
     devm_kfree(&client->dev, sc);
-    return 0;
+    return;
 }
 
 static void sc8541_charger_shutdown(struct i2c_client *client)

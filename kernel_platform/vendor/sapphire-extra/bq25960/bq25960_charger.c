@@ -782,7 +782,7 @@ static int bq25960_register_interrupt(struct bq25960 *bq)
     int ret;
 
     if (gpio_is_valid(bq->irq_gpio)) {
-        ret = gpio_request_one(bq->irq_gpio, GPIOF_DIR_IN,"bq25960_irq");
+        ret = gpio_request_one(bq->irq_gpio, GPIOF_IN,"bq25960_irq");
         if (ret) {
             dev_err(bq->dev,"failed to request bq25960_irq\n");
             return -EINVAL;
@@ -903,7 +903,7 @@ static int bq25960_charger_is_writeable(struct power_supply *psy,
 static int bq25960_psy_register(struct bq25960 *bq)
 {
     bq->psy_cfg.drv_data = bq;
-    bq->psy_cfg.of_node = bq->dev->of_node;
+    bq->psy_cfg.fwnode = of_fwnode_handle(bq->dev->of_node);
 
     bq->psy_desc.name = bq25960_psy_name[bq->mode];
 
@@ -1072,7 +1072,7 @@ static int bq25960_iio_read_raw(struct iio_dev *indio_dev,
 
 
 static int bq25960_iio_of_xlate(struct iio_dev *indio_dev,
-				const struct of_phandle_args *iiospec)
+				const struct fwnode_reference_args *iiospec)
 {
 	struct bq25960 *bq = iio_priv(indio_dev);
 	struct iio_chan_spec *iio_chan = bq->iio_chan;
@@ -1089,7 +1089,7 @@ static int bq25960_iio_of_xlate(struct iio_dev *indio_dev,
 static const struct iio_info bq25960_iio_info = {
 	.read_raw	= bq25960_iio_read_raw,
 	.write_raw	= bq25960_iio_write_raw,
-	.of_xlate	= bq25960_iio_of_xlate,
+	.fwnode_xlate	= bq25960_iio_of_xlate,
 };
 
 static int bq25960_init_iio_psy(struct bq25960 *chip)
@@ -1223,9 +1223,9 @@ static struct of_device_id bq25960_charger_match_table[] = {
     {},
 };
 
-static int bq25960_charger_probe(struct i2c_client *client,
-                    const struct i2c_device_id *id)
+static int bq25960_charger_probe(struct i2c_client *client)
 {
+	const struct i2c_device_id *id = i2c_client_get_device_id(client);
     struct bq25960 *bq;
     const struct of_device_id *match;
     struct device_node *node = client->dev.of_node;
@@ -1339,13 +1339,13 @@ err_regmap_field:
 }
 
 
-static int bq25960_charger_remove(struct i2c_client *client)
+static void bq25960_charger_remove(struct i2c_client *client)
 {
     struct bq25960 *bq = i2c_get_clientdata(client);
 
     power_supply_unregister(bq->psy);
     devm_kfree(&client->dev, bq);
-    return 0;
+    return;
 }
 
 static void bq25960_charger_shutdown(struct i2c_client *client)

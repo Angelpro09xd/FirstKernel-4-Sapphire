@@ -2541,7 +2541,7 @@ static int qg_iio_read_raw(struct iio_dev *indio_dev,
 }
 
 static int qg_iio_of_xlate(struct iio_dev *indio_dev,
-				const struct of_phandle_args *iiospec)
+				const struct fwnode_reference_args *iiospec)
 {
 	struct qpnp_qg *chip = iio_priv(indio_dev);
 	struct iio_chan_spec *iio_chan = chip->iio_chan;
@@ -2558,7 +2558,7 @@ static int qg_iio_of_xlate(struct iio_dev *indio_dev,
 static const struct iio_info qg_iio_info = {
 	.read_raw	= qg_iio_read_raw,
 	.write_raw	= qg_iio_write_raw,
-	.of_xlate	= qg_iio_of_xlate,
+	.fwnode_xlate	= qg_iio_of_xlate,
 };
 
 #define DEFAULT_CL_BEGIN_IBAT_UA	(-100000)
@@ -3409,7 +3409,7 @@ static int qg_register_device(struct qpnp_qg *chip)
 		goto unregister_chrdev;
 	}
 
-	chip->qg_class = class_create(THIS_MODULE, "qg");
+	chip->qg_class = class_create("qg");
 	if (IS_ERR_OR_NULL(chip->qg_class)) {
 		pr_err("Failed to create qg class\n");
 		rc = -EINVAL;
@@ -5472,7 +5472,7 @@ fail_device:
 	return rc;
 }
 
-static int qpnp_qg_remove(struct platform_device *pdev)
+static void qpnp_qg_remove(struct platform_device *pdev)
 {
 	struct qpnp_qg *chip = platform_get_drvdata(pdev);
 
@@ -5496,7 +5496,7 @@ static int qpnp_qg_remove(struct platform_device *pdev)
 	if (chip->awake_votable)
 		destroy_votable(chip->awake_votable);
 
-	return 0;
+	return;
 }
 
 static void qpnp_qg_shutdown(struct platform_device *pdev)

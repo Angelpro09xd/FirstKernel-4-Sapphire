@@ -702,7 +702,7 @@ static void split_settled(struct pl_data *chip)
 	chip->pl_settled_ua = slave_ua;
 }
 
-static ssize_t version_show(struct class *c, struct class_attribute *attr,
+static ssize_t version_show(const struct class *c, const struct class_attribute *attr,
 			char *buf)
 {
 	return scnprintf(buf, PAGE_SIZE, "%d.%d\n",
@@ -713,7 +713,7 @@ static CLASS_ATTR_RO(version);
 /*************
  * SLAVE PCT *
  **************/
-static ssize_t slave_pct_show(struct class *c, struct class_attribute *attr,
+static ssize_t slave_pct_show(const struct class *c, const struct class_attribute *attr,
 			char *ubuf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
@@ -722,7 +722,7 @@ static ssize_t slave_pct_show(struct class *c, struct class_attribute *attr,
 	return scnprintf(ubuf, PAGE_SIZE, "%d\n", chip->slave_pct);
 }
 
-static ssize_t slave_pct_store(struct class *c, struct class_attribute *attr,
+static ssize_t slave_pct_store(const struct class *c, const struct class_attribute *attr,
 			const char *ubuf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data, qcom_batt_class);
@@ -753,7 +753,7 @@ static struct class_attribute class_attr_slave_pct =
 /************************
  * RESTRICTED CHARGIGNG *
  ************************/
-static ssize_t restrict_chg_show(struct class *c, struct class_attribute *attr,
+static ssize_t restrict_chg_show(const struct class *c, const struct class_attribute *attr,
 		char *ubuf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
@@ -763,7 +763,7 @@ static ssize_t restrict_chg_show(struct class *c, struct class_attribute *attr,
 			chip->restricted_charging_enabled);
 }
 
-static ssize_t restrict_chg_store(struct class *c, struct class_attribute *attr,
+static ssize_t restrict_chg_store(const struct class *c, const struct class_attribute *attr,
 			const char *ubuf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
@@ -791,7 +791,7 @@ no_change:
 }
 static CLASS_ATTR_RW(restrict_chg);
 
-static ssize_t restrict_cur_show(struct class *c, struct class_attribute *attr,
+static ssize_t restrict_cur_show(const struct class *c, const struct class_attribute *attr,
 			char *ubuf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
@@ -800,7 +800,7 @@ static ssize_t restrict_cur_show(struct class *c, struct class_attribute *attr,
 	return scnprintf(ubuf, PAGE_SIZE, "%d\n", chip->restricted_current);
 }
 
-static ssize_t restrict_cur_store(struct class *c, struct class_attribute *attr,
+static ssize_t restrict_cur_store(const struct class *c, const struct class_attribute *attr,
 			const char *ubuf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
@@ -823,8 +823,7 @@ static CLASS_ATTR_RW(restrict_cur);
 /****************************
  * FCC STEPPING IN PROGRESS *
  ****************************/
-static ssize_t fcc_stepping_in_progress_show(struct class *c,
-				struct class_attribute *attr, char *ubuf)
+static ssize_t fcc_stepping_in_progress_show(const struct class *c, const struct class_attribute *attr, char *ubuf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -848,8 +847,7 @@ static int battery_write_main_iio(struct pl_data *chip, int chan, int val)
 	return chip->chg_param->iio_write(chip->dev, chan, val);
 }
 
-static ssize_t usb_real_type_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t usb_real_type_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -869,8 +867,7 @@ static ssize_t usb_real_type_show(struct class *c,
 }
 static CLASS_ATTR_RO(usb_real_type);
 
-static ssize_t real_type_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t real_type_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -890,8 +887,7 @@ static ssize_t real_type_show(struct class *c,
 }
 static CLASS_ATTR_RO(real_type);
 
-static ssize_t typec_mode_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t typec_mode_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -906,8 +902,7 @@ static ssize_t typec_mode_show(struct class *c,
 }
 static CLASS_ATTR_RO(typec_mode);
 
-static ssize_t resistance_id_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t resistance_id_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -926,8 +921,7 @@ static ssize_t resistance_id_show(struct class *c,
 }
 static CLASS_ATTR_RO(resistance_id);
 
-static ssize_t fastcharge_mode_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t fastcharge_mode_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -945,8 +939,7 @@ static ssize_t fastcharge_mode_show(struct class *c,
 }
 static CLASS_ATTR_RO(fastcharge_mode);
 
-static ssize_t typec_cc_orientation_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t typec_cc_orientation_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -958,8 +951,7 @@ static ssize_t typec_cc_orientation_show(struct class *c,
 }
 static CLASS_ATTR_RO(typec_cc_orientation);
 
-static ssize_t input_suspend_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t input_suspend_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -970,8 +962,7 @@ static ssize_t input_suspend_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
 }
 
-static ssize_t input_suspend_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t input_suspend_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1032,8 +1023,7 @@ static int third_cp_get_iio_channel(struct pl_data *chip,
 	return rc < 0 ? rc : 0;
 }
 
-static ssize_t cp_bus_current_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t cp_bus_current_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1047,8 +1037,7 @@ static ssize_t cp_bus_current_show(struct class *c,
 }
 static CLASS_ATTR_RO(cp_bus_current);
 
-static ssize_t cp_manufacturer_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t cp_manufacturer_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1068,8 +1057,7 @@ static ssize_t cp_manufacturer_show(struct class *c,
 }
 static CLASS_ATTR_RO(cp_manufacturer);
 
-static ssize_t auth_batt_id_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t auth_batt_id_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1087,8 +1075,7 @@ static ssize_t auth_batt_id_show(struct class *c,
 }
 static CLASS_ATTR_RO(auth_batt_id);
 
-static ssize_t chip_ok_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t chip_ok_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1106,8 +1093,7 @@ static ssize_t chip_ok_show(struct class *c,
 }
 static CLASS_ATTR_RO(chip_ok);
 
-static ssize_t auth_manufacturer_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t auth_manufacturer_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1132,8 +1118,7 @@ static ssize_t auth_manufacturer_show(struct class *c,
 }
 static CLASS_ATTR_RO(auth_manufacturer);
 
-static ssize_t batt_manufacturer_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t batt_manufacturer_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1157,8 +1142,7 @@ static ssize_t batt_manufacturer_show(struct class *c,
 }
 static CLASS_ATTR_RO(batt_manufacturer);
 
-static ssize_t apdo_max_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t apdo_max_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1179,8 +1163,7 @@ static ssize_t apdo_max_show(struct class *c,
 }
 static CLASS_ATTR_RO(apdo_max);
 
-static ssize_t quick_charge_type_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t quick_charge_type_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1194,8 +1177,7 @@ static ssize_t quick_charge_type_show(struct class *c,
 }
 static CLASS_ATTR_RO(quick_charge_type);
 
-static ssize_t set_ship_mode_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t set_ship_mode_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1206,8 +1188,7 @@ static ssize_t set_ship_mode_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
 }
 
-static ssize_t set_ship_mode_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t set_ship_mode_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1226,14 +1207,12 @@ static ssize_t set_ship_mode_store(struct class *c,
 }
 static CLASS_ATTR_RW(set_ship_mode);
 
-static ssize_t shipmode_count_reset_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t shipmode_count_reset_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	return scnprintf(buf, PAGE_SIZE, "%d\n", g_shipmode_en);
 }
 
-static ssize_t shipmode_count_reset_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t shipmode_count_reset_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	int val = 0;
 
@@ -1248,8 +1227,7 @@ static ssize_t shipmode_count_reset_store(struct class *c,
 }
 static CLASS_ATTR_RW(shipmode_count_reset);
 
-static ssize_t thermal_level_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t thermal_level_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1268,8 +1246,7 @@ static ssize_t thermal_level_show(struct class *c,
 }
 static CLASS_ATTR_RO(thermal_level);
 
-static ssize_t authentic_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t authentic_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1287,8 +1264,7 @@ static ssize_t authentic_show(struct class *c,
 }
 static CLASS_ATTR_RO(authentic);
 
-static ssize_t soc_decimal_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t soc_decimal_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1306,8 +1282,7 @@ static ssize_t soc_decimal_show(struct class *c,
 }
 static CLASS_ATTR_RO(soc_decimal);
 
-static ssize_t soc_decimal_rate_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t soc_decimal_rate_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1325,8 +1300,7 @@ static ssize_t soc_decimal_rate_show(struct class *c,
 }
 static CLASS_ATTR_RO(soc_decimal_rate);
 
-static ssize_t mtbf_current_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t mtbf_current_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1337,8 +1311,7 @@ static ssize_t mtbf_current_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
 }
 
-static ssize_t mtbf_current_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t mtbf_current_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1357,8 +1330,7 @@ static ssize_t mtbf_current_store(struct class *c,
 }
 static CLASS_ATTR_RW(mtbf_current);
 
-static ssize_t real_capacity_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t real_capacity_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1377,8 +1349,7 @@ static ssize_t real_capacity_show(struct class *c,
 }
 static CLASS_ATTR_RO(real_capacity);
 
-static ssize_t shutdown_delay_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t shutdown_delay_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1397,8 +1368,7 @@ static ssize_t shutdown_delay_show(struct class *c,
 }
 static CLASS_ATTR_RO(shutdown_delay);
 
-static ssize_t battery_type_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t battery_type_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1420,8 +1390,7 @@ static ssize_t battery_type_show(struct class *c,
 }
 static CLASS_ATTR_RO(battery_type);
 
-static ssize_t blank_status_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t blank_status_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	pr_err("g_blank_status show =%d g_audio_cctog =%d\n",
 		g_blank_status, g_audio_cctog);
@@ -1429,8 +1398,7 @@ static ssize_t blank_status_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", g_blank_status);
 }
 
-static ssize_t blank_status_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t blank_status_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	int val = 0;
 
@@ -1454,8 +1422,7 @@ static ssize_t blank_status_store(struct class *c,
 }
 static CLASS_ATTR_RW(blank_status);
 
-static ssize_t audio_cctog_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t audio_cctog_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	pr_err("g_blank_status =%d g_audio_cctog show =%d\n",
 		g_blank_status, g_audio_cctog);
@@ -1463,8 +1430,7 @@ static ssize_t audio_cctog_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", g_audio_cctog);
 }
 
-static ssize_t audio_cctog_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t audio_cctog_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	int val = 0;
 
@@ -1488,8 +1454,7 @@ static ssize_t audio_cctog_store(struct class *c,
 }
 static CLASS_ATTR_RW(audio_cctog);
 
-static ssize_t smart_chg_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t smart_chg_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1499,8 +1464,7 @@ static ssize_t smart_chg_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", chip->smart_chg);
 }
 
-static ssize_t smart_chg_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t smart_chg_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1525,8 +1489,7 @@ static ssize_t smart_chg_store(struct class *c,
 }
 static CLASS_ATTR_RW(smart_chg);
 
-static ssize_t smart_batt_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t smart_batt_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1536,8 +1499,7 @@ static ssize_t smart_batt_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", chip->smart_batt);
 }
 
-static ssize_t smart_batt_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t smart_batt_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1569,8 +1531,7 @@ static ssize_t smart_batt_store(struct class *c,
 }
 static CLASS_ATTR_RW(smart_batt);
 
-static ssize_t night_charging_show(struct class *c,
-				struct class_attribute *attr, char *buf)
+static ssize_t night_charging_show(const struct class *c, const struct class_attribute *attr, char *buf)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -1581,8 +1542,7 @@ static ssize_t night_charging_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", chip->night_charging);
 }
 
-static ssize_t night_charging_store(struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+static ssize_t night_charging_store(const struct class *c, const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct pl_data *chip = container_of(c, struct pl_data,
 			qcom_batt_class);
@@ -3374,7 +3334,6 @@ int qcom_batt_init(struct device *dev, struct charger_param *chg_param)
 	chip->pl_disable = true;
 	chip->cp_disabled = true;
 	chip->qcom_batt_class.name = "qcom-battery",
-	chip->qcom_batt_class.owner = THIS_MODULE,
 	chip->qcom_batt_class.class_groups = batt_class_groups;
 
 	rc = class_register(&chip->qcom_batt_class);

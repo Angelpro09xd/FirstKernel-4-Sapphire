@@ -1297,12 +1297,12 @@ static int cp_qc30_probe(struct platform_device *pdev)
 	return ret;
 }
 
-static int cp_qc30_remove(struct platform_device *pdev)
+static void cp_qc30_remove(struct platform_device *pdev)
 {
 	struct cp_qc30_data *chip = platform_get_drvdata(pdev);
 
 	cancel_delayed_work(&chip->qc3_pm_work);
-	return 0;
+	return;
 }
 
 static const struct of_device_id cp_qc30_of_match[] = {

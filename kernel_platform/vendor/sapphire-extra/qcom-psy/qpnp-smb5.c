@@ -1013,7 +1013,7 @@ static int smb5_init_usb_psy(struct smb5 *chip)
 	struct smb_charger *chg = &chip->chg;
 
 	usb_cfg.drv_data = chip;
-	usb_cfg.of_node = chg->dev->of_node;
+	usb_cfg.fwnode = of_fwnode_handle(chg->dev->of_node);
 	chg->usb_psy = devm_power_supply_register(chg->dev,
 						  &usb_psy_desc,
 						  &usb_cfg);
@@ -1113,7 +1113,7 @@ static int smb5_init_usb_port_psy(struct smb5 *chip)
 	struct smb_charger *chg = &chip->chg;
 
 	usb_port_cfg.drv_data = chip;
-	usb_port_cfg.of_node = chg->dev->of_node;
+	usb_port_cfg.fwnode = of_fwnode_handle(chg->dev->of_node);
 	chg->usb_port_psy = devm_power_supply_register(chg->dev,
 						  &usb_port_psy_desc,
 						  &usb_port_cfg);
@@ -1228,7 +1228,7 @@ static int smb5_init_dc_psy(struct smb5 *chip)
 	struct smb_charger *chg = &chip->chg;
 
 	dc_cfg.drv_data = chip;
-	dc_cfg.of_node = chg->dev->of_node;
+	dc_cfg.fwnode = of_fwnode_handle(chg->dev->of_node);
 	chg->dc_psy = devm_power_supply_register(chg->dev,
 						  &dc_psy_desc,
 						  &dc_cfg);
@@ -1547,7 +1547,7 @@ static int smb5_init_batt_psy(struct smb5 *chip)
 	int rc = 0;
 
 	batt_cfg.drv_data = chg;
-	batt_cfg.of_node = chg->dev->of_node;
+	batt_cfg.fwnode = of_fwnode_handle(chg->dev->of_node);
 	chg->batt_psy = devm_power_supply_register(chg->dev,
 					   &batt_psy_desc,
 					   &batt_cfg);
@@ -3052,7 +3052,7 @@ static int smb5_init_typec_class(struct smb5 *chip)
 }
 
 static int smb5_of_xlate(struct iio_dev *indio_dev,
-				const struct of_phandle_args *iiospec)
+				const struct fwnode_reference_args *iiospec)
 {
 	struct smb5 *iio_chip = iio_priv(indio_dev);
 	struct iio_chan_spec *iio_chan = iio_chip->iio_chan_ids;
@@ -3088,7 +3088,7 @@ static int smb5_write_raw(struct iio_dev *indio_dev,
 static const struct iio_info smb5_iio_info = {
 	.read_raw = smb5_read_raw,
 	.write_raw = smb5_write_raw,
-	.of_xlate = smb5_of_xlate,
+	.fwnode_xlate = smb5_of_xlate,
 };
 
 static int smb5_direct_iio_read(struct device *dev, int iio_chan_no, int *val)
@@ -3384,7 +3384,7 @@ cleanup:
 	return rc;
 }
 
-static int smb5_remove(struct platform_device *pdev)
+static void smb5_remove(struct platform_device *pdev)
 {
 	struct smb5 *chip = platform_get_drvdata(pdev);
 	struct smb_charger *chg = &chip->chg;
@@ -3401,7 +3401,7 @@ static int smb5_remove(struct platform_device *pdev)
 	if (!IS_ERR_OR_NULL(chg->batt_psy->tcd))
 		thermal_cooling_device_unregister(chg->batt_psy->tcd);
 
-	return 0;
+	return;
 }
 
 static void smb5_shutdown(struct platform_device *pdev)
