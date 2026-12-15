@@ -111,7 +111,7 @@ static void goodix_register_panel_notifier_work(struct work_struct *work)
 		pr_info("success to get primary panel, retry times = %d", retry_count);
 		if (!cookie) {
 			cookie = panel_event_notifier_register(PANEL_EVENT_NOTIFICATION_PRIMARY,
-					PANEL_EVENT_NOTIFIER_CLIENT_FINGERPRINT, prim_panel,
+					PANEL_EVENT_NOTIFIER_CLIENT_PRIMARY_ONSCREENFINGERPRINT, prim_panel,
 					goodix_fb_state_chg_callback, (void *)fp_dev);
 			if (IS_ERR(cookie))
 				pr_err("%s:Failed to register for prim_panel events\n", __func__);
@@ -422,7 +422,7 @@ static int fp_probe(struct platform_device *driver_device)
 	}
 
 	/* create class */
-	fp_dev->class = class_create(THIS_MODULE, FP_CLASS_NAME);
+	fp_dev->class = class_create(FP_CLASS_NAME);
 	if (IS_ERR(fp_dev->class)) {
 		pr_debug("Failed to create class.\n");
 		status = -ENODEV;
@@ -532,7 +532,7 @@ err_dts:
 	return status;
 }
 
-static int fp_remove(struct platform_device *driver_device)
+static void fp_remove(struct platform_device *driver_device)
 {
 	struct fp_device *fp_dev = &fp;
 	FUNC_ENTRY();
@@ -578,7 +578,7 @@ static int fp_remove(struct platform_device *driver_device)
 	fp_power_off(fp_dev);
 	fp_dev->driver_device = NULL;
 	FUNC_EXIT();
-	return 0;
+	return;
 }
 
 static const struct of_device_id fp_of_match[] = {

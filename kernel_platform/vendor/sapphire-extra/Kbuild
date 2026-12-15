@@ -58,3 +58,6 @@ obj-m += sapphire_reboot_reason.o
 sapphire_reboot_reason-y := reset/sapphire_reboot_reason.o
 CFLAGS_reset/sapphire_reboot_reason.o += -DCONFIG_INPUT_QPNP_POWER_ON_MODULE=1
 ccflags-y += -DCONFIG_QCOM_PANEL_EVENT_NOTIFIER_MODULE=1 -DCONFIG_IPC_LOGGING_MODULE=1
+
+obj-m += xiaomi_fp.o
+xiaomi_fp-objs := xiaomi_fp/fp_driver.o xiaomi_fp/fp_netlink.o xiaomi_fp/fp_platform.o
