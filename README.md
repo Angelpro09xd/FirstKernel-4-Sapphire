@@ -1,8 +1,29 @@
-# sapphire kernel — FirstKernel
+# sapphire kernel — FirstKernel 6.18 (WIP)
 
-> **Archived — frozen reference.** This repository keeps the sapphire kernel exactly as it was reverse-engineered and tested (branch `FirstKernel`: the decompiled tree that boots and runs everything on the phone). It is intentionally left as close to the original as possible and will not change.
->
-> Development continues in [The-Angel-Place-Sapphire](https://github.com/The-Angel-Place-Sapphire): [kernel_xiaomi_sapphire](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire), [kernel_xiaomi_sapphire-modules](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire-modules), [kernel_xiaomi_sapphire-devicetrees](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire-devicetrees).
+> **Work in progress.** This branch moves the sapphire kernel to **Linux 6.18** (`6.18.67-FirstKernel-WIP`). It starts from the tested 5.15 tree (branch [`FirstKernel`](../../tree/FirstKernel)) and every change on top of it is a separate commit, so `git log FirstKernel..FirstKernel-6.18-WIP` shows exactly what was needed for 6.18.
+
+## 6.18 layout
+
+| Path | Contents |
+|---|---|
+| `kernel_platform/common` | ACK `android17-6.18-lts` at 6.18.67 (`3a182c76`), merged with its full history, plus the CronoXRemix SM6225 changes |
+| `kernel_platform/soc`, `qcom-modules`, `ci`, `scripts`, `patches`, `provenance` | 6.18 vendor tree, techpacks and build system from [CronoXRemix](https://github.com/SanketRohilla/android_kernel_xiaomi_sm6225_6.18) (tapas/topaz, same SoC); upstream sources in `provenance/` |
+| `kernel_platform/vendor/sapphire-extra` | sapphire drivers ported to 6.18: `qpnp-smb5`, `qpnp-qg`, `usbpd`, `qpnp-pdphy`, `sc8541`, `bq25960`, `cp_qc30`, `xm_smart_chg`, `pd_policy_manager`, `focaltech_ts_i2c`, `lct_tp`, `xiaomi_touch_game`, `miev`, `sapphire_reboot_reason` |
+| `kernel_platform/vendor/sapphire-auth` | battery authentication (`battery_auth_class`, `auth_battery`, `ds28e30`/`slg`/`stick` verify) |
+| `kernel_platform/vendor/sapphire-camera` | the sapphire camera-kernel ported to 6.18 |
+| `kernel_platform/scripts/sapphire` | build and image scripts for sapphire |
+| `devicetree` | unchanged: 6.18 boots with the sapphire 5.15 DTB/DTBO |
+| `vendor/`, `kernel_platform/msm-kernel` | 5.15 decompiled sources still to be ported; ported drivers are moved out of them with `git mv`, so `git log --follow` reaches the decompiled original |
+
+## 6.18 status (sapphiren, Lunaris 3.14)
+
+Works: boot to Android, display, touch, USB/ADB, charging, battery level and temperature, battery authentication, camera (4 sensors, sapphire camera-kernel), `reboot bootloader`/`recovery`.
+
+To do: fingerprint (`xiaomi_fp`), sapphire audio (`fs1815`, `aw87xxx`, `lct_audio_info`), recovery (OrangeFox) on 6.18, system_dlkm, and replacing the remaining tapas/topaz modules with ported sapphire ones.
+
+---
+
+The rest of this README describes the tested **5.15** tree this branch starts from.
 
 Open-source kernel tree for the **Redmi Note 13 4G** (`sapphire` / `sapphiren`, Qualcomm SM6225 "khaje", Android 13-5.15 GKI). Everything here has been **tested and works on a real device**. The phone runs entirely on a kernel built from this source: the GKI kernel (**FirstKernel**), all 317 vendor modules and the device tree.
 
