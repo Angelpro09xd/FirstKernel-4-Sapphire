@@ -441,6 +441,7 @@ static inline vm_fault_t vmf_anon_prepare(struct vm_fault *vmf)
 vm_fault_t do_swap_page(struct vm_fault *vmf);
 vm_fault_t handle_pte_fault(struct vm_fault *vmf);
 void folio_rotate_reclaimable(struct folio *folio);
+void reclaim_cpus_follow(const struct cpumask *allowed);	/* k618 port kswapd_mid, mm/vmscan.c */
 bool __folio_end_writeback(struct folio *folio);
 void deactivate_file_folio(struct folio *folio);
 void folio_activate(struct folio *folio);
@@ -565,6 +566,19 @@ extern unsigned long highest_memmap_pfn;
 /*
  * in mm/vmscan.c:
  */
+/*
+ * k618 port rmap_stop: why reclaim asks for a folio's references (folio_referenced_why(),
+ * mm/rmap.c): with vm.rmap_walk_stop the walk over the folio's mappings ends as soon as what
+ * the caller will do with the folio can no longer change.
+ */
+enum folio_ref_why {
+	FOLIO_REF_ALL,		/* every mapping, as folio_referenced() */
+	FOLIO_REF_ACTIVE,	/* shrink_active_list(): keep the folio on the active list? */
+	FOLIO_REF_INACTIVE,	/* folio_check_references(): activate the folio? */
+};
+int folio_referenced_why(struct folio *folio, enum folio_ref_why why, int is_locked,
+			 struct mem_cgroup *memcg, vm_flags_t *vm_flags);
+
 bool folio_isolate_lru(struct folio *folio);
 void folio_putback_lru(struct folio *folio);
 extern void reclaim_throttle(pg_data_t *pgdat, enum vmscan_throttle_state reason);

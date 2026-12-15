@@ -375,3 +375,12 @@ config INTERCONNECT_QCOM_X1E80100
 
 config INTERCONNECT_QCOM_SMD_RPM
 	tristate
+
+
+config INTERCONNECT_QCOM_BENGAL
+	tristate "Qualcomm Bengal/SM6225 downstream interconnect"
+	depends on INTERCONNECT_QCOM
+	depends on QCOM_SMD_RPM
+	select INTERCONNECT_QCOM_SMD_RPM
+	help
+	  Exact Bengal topology, RPM IDs and QoS offsets used by Khaje DTs.

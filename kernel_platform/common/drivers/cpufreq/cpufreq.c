@@ -499,7 +499,7 @@ EXPORT_SYMBOL_GPL(cpufreq_disable_fast_switch);
 static unsigned int __resolve_freq(struct cpufreq_policy *policy,
 				   unsigned int target_freq,
 				   unsigned int min, unsigned int max,
-				   unsigned int relation, unsigned int *idx_p)
+				   unsigned int relation)
 {
 	unsigned int idx;
 	unsigned int old_target_freq = target_freq;
@@ -512,10 +512,9 @@ static unsigned int __resolve_freq(struct cpufreq_policy *policy,
 		return target_freq;
 
 	idx = cpufreq_frequency_table_target(policy, target_freq, min, max, relation);
-	if (idx_p)
-		*idx_p = idx;
-
-	return policy->freq_table[idx].frequency;
+	policy->cached_resolved_idx = idx;
+	policy->cached_target_freq = policy->freq_table[idx].frequency;
+	return policy->cached_target_freq;
 }
 
 /**
@@ -546,10 +545,7 @@ unsigned int cpufreq_driver_resolve_freq(struct cpufreq_policy *policy,
 	if (unlikely(min > max))
 		min = max;
 
-	policy->cached_target_freq = __resolve_freq(policy, target_freq, min, max,
-						    CPUFREQ_RELATION_LE,
-						    &policy->cached_resolved_idx);
-	return policy->cached_target_freq;
+	return __resolve_freq(policy, target_freq, min, max, CPUFREQ_RELATION_LE);
 }
 EXPORT_SYMBOL_GPL(cpufreq_driver_resolve_freq);
 
@@ -657,12 +653,33 @@ static struct cpufreq_governor *find_governor(const char *str_governor)
 	return NULL;
 }
 
+/*
+ * k618: what "walt" means while no governor of that name is registered (kernel-6.18/k618_sched.py).
+ * The vendor's post-boot script writes "walt" into every policy's scaling_governor, and 6.18 has no
+ * WALT: it means schedutilmium, or the governor cpufreq.walt_governor= names on the command line
+ * (cpufreq.walt_governor=schedutil: the stock one) -- schedutil where that one is not there.
+ */
+static char walt_governor[CPUFREQ_NAME_LEN] = "schedutilmium";
+module_param_string(walt_governor, walt_governor, CPUFREQ_NAME_LEN, 0444);
+
+static struct cpufreq_governor *k618_walt_governor(void)
+{
+	struct cpufreq_governor *t = NULL;
+
+	if (strncasecmp(walt_governor, "walt", CPUFREQ_NAME_LEN))
+		t = find_governor(walt_governor);
+	return t ? t : find_governor("schedutil");
+}
+
 static struct cpufreq_governor *get_governor(const char *str_governor)
 {
 	struct cpufreq_governor *t;
 
 	mutex_lock(&cpufreq_governor_mutex);
 	t = find_governor(str_governor);
+	/* k618: "walt" is schedutilmium, or what cpufreq.walt_governor= names (kernel-6.18/k618_sched.py) */
+	if (!t && !strncasecmp(str_governor, "walt", CPUFREQ_NAME_LEN))
+		t = k618_walt_governor();
 	if (!t)
 		goto unlock;
 
@@ -2379,13 +2396,12 @@ int __cpufreq_driver_target(struct cpufreq_policy *policy,
 			    unsigned int relation)
 {
 	unsigned int old_target_freq = target_freq;
-	unsigned int idx = 0;
 
 	if (cpufreq_disabled())
 		return -ENODEV;
 
 	target_freq = __resolve_freq(policy, target_freq, policy->min,
-				     policy->max, relation, &idx);
+				     policy->max, relation);
 
 	trace_android_vh_cpufreq_target(policy, &target_freq, old_target_freq);
 
@@ -2416,7 +2432,7 @@ int __cpufreq_driver_target(struct cpufreq_policy *policy,
 	if (!cpufreq_driver->target_index)
 		return -EINVAL;
 
-	return __target_index(policy, idx);
+	return __target_index(policy, policy->cached_resolved_idx);
 }
 EXPORT_SYMBOL_GPL(__cpufreq_driver_target);
 
@@ -2425,14 +2441,6 @@ int cpufreq_driver_target(struct cpufreq_policy *policy,
 			  unsigned int relation)
 {
 	guard(cpufreq_policy_write)(policy);
-
-	/*
-	 * The last CPU in the policy may have gone offline after the caller
-	 * obtained it, in which case the policy is inactive and must not be
-	 * used for changing the frequency.
-	 */
-	if (unlikely(policy_is_inactive(policy)))
-		return -EBUSY;
 
 	return __cpufreq_driver_target(policy, target_freq, relation);
 }
@@ -2697,14 +2705,16 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 	 */
 	WRITE_ONCE(policy->max, __resolve_freq(policy, new_data.max,
 					       new_data.min, new_data.max,
-					       CPUFREQ_RELATION_H, NULL));
+					       CPUFREQ_RELATION_H));
 	new_data.min = __resolve_freq(policy, new_data.min, new_data.min,
-				      new_data.max, CPUFREQ_RELATION_L, NULL);
+				      new_data.max, CPUFREQ_RELATION_L);
 	WRITE_ONCE(policy->min, new_data.min > policy->max ? policy->max : new_data.min);
 
 	trace_cpu_frequency_limits(policy);
 
 	cpufreq_update_pressure(policy);
+
+	policy->cached_target_freq = UINT_MAX;
 
 	pr_debug("new min and max freqs are %u - %u kHz\n",
 		 policy->min, policy->max);
@@ -2730,12 +2740,6 @@ static int cpufreq_set_policy(struct cpufreq_policy *policy,
 		cpufreq_stop_governor(policy);
 		cpufreq_exit_governor(policy);
 	}
-
-	/*
-	 * Initialize cached_target_freq while no governor is running to avoid
-	 * racing with cpufreq_driver_resolve_freq(), which updates it.
-	 */
-	policy->cached_target_freq = UINT_MAX;
 
 	/* start new governor */
 	policy->governor = new_gov;

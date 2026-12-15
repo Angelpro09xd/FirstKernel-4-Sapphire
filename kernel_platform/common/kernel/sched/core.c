@@ -3992,7 +3992,7 @@ ttwu_stat(struct task_struct *p, int cpu, int wake_flags)
  */
 static inline void ttwu_do_wakeup(struct task_struct *p)
 {
-	WRITE_ONCE(p->is_blocked, 0);
+	p->is_blocked = 0;
 	WRITE_ONCE(p->__state, TASK_RUNNING);
 	trace_sched_wakeup(p);
 }
@@ -4440,18 +4440,30 @@ ttwu_do_activate(struct rq *rq, struct task_struct *p, int wake_flags,
 		p->sched_class->task_woken(rq, p);
 		rq_repin_lock(rq, rf);
 	}
+}
 
-	if (rq->idle_stamp) {
-		u64 delta = rq_clock(rq) - rq->idle_stamp;
-		u64 max = 2*rq->max_idle_balance_cost;
+/*
+ * k618 port avg_idle: the CPU stops being idle, however its new task got there
+ * (mainline 7.0 4b603f1551a7 and 7.3 c6dcd97c8be7): the idle spell since the
+ * stamp counts into avg_idle; without a stamp there is nothing to count.
+ */
+void update_rq_avg_idle(struct rq *rq)
+{
+	u64 idle_stamp = rq->idle_stamp;
+	u64 delta, max;
 
-		update_avg(&rq->avg_idle, delta);
+	if (!idle_stamp)
+		return;
 
-		if (rq->avg_idle > max)
-			rq->avg_idle = max;
+	delta = rq_clock(rq) - idle_stamp;
 
-		rq->idle_stamp = 0;
-	}
+	update_avg(&rq->avg_idle, delta);
+
+	max = 2 * rq->max_idle_balance_cost;
+	if (rq->avg_idle > max)
+		rq->avg_idle = max;
+
+	rq->idle_stamp = 0;
 }
 
 /*
@@ -6874,7 +6886,7 @@ static void queue_core_balance(struct rq *rq);
 static struct task_struct *
 pick_next_task(struct rq *rq, struct rq_flags *rf)
 {
-	struct task_struct *next, *p, *max;
+	struct task_struct *next, *p, *max = NULL;
 	bool fi_before = false;
 	bool core_clock_updated = (rq == rq->core);
 	unsigned long cookie;
@@ -7383,7 +7395,7 @@ static bool try_to_block_task(struct rq *rq, struct task_struct *p,
 		return false;
 	}
 
-	WRITE_ONCE(p->is_blocked, 1);
+	p->is_blocked = 1;
 
 	/*
 	 * We check should_block after signal_pending because we
@@ -7624,7 +7636,7 @@ find_proxy_task(struct rq *rq, struct task_struct *donor, struct rq_flags *rf)
 		/* if its PROXY_WAKING, do return migration or run if current */
 		if (blocked_on->lock == PROXY_WAKING) {
 			if (task_current(rq, p)) {
-				WRITE_ONCE(p->is_blocked, 0);
+				p->is_blocked = 0;
 				clear_task_blocked_on(p, PROXY_WAKING);
 				return p;
 			}
@@ -7660,7 +7672,7 @@ find_proxy_task(struct rq *rq, struct task_struct *donor, struct rq_flags *rf)
 			 * just run on this rq), or return-migrate the task.
 			 */
 			if (task_current(rq, p)) {
-				WRITE_ONCE(p->is_blocked, 0);
+				p->is_blocked = 0;
 				__clear_task_blocked_on(p, NULL);
 				return p;
 			}

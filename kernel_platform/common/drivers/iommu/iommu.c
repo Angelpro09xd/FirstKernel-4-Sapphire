@@ -2056,6 +2056,7 @@ EXPORT_SYMBOL_GPL(iommu_set_fault_handler);
 static void iommu_domain_init(struct iommu_domain *domain, unsigned int type,
 			      const struct iommu_ops *ops)
 {
+	android_init_vendor_data(domain, 1);	/* k618: no stale fault handler in a new domain */
 	domain->type = type;
 	domain->owner = ops;
 	if (!domain->ops)
@@ -2881,6 +2882,10 @@ int report_iommu_fault(struct iommu_domain *domain, struct device *dev,
 	if (domain->handler)
 		ret = domain->handler(domain, dev, iova, flags,
 						domain->handler_token);
+	else if (domain->android_vendor_data1[0])	/* k618, see iommu_set_fault_handler() */
+		ret = ((iommu_fault_handler_t)(uintptr_t)domain->android_vendor_data1[0])(
+			domain, dev, iova, flags,
+			(void *)(uintptr_t)domain->android_vendor_data1[1]);
 
 	trace_io_page_fault(dev, iova, flags);
 	return ret;

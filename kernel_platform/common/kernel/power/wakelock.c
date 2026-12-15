@@ -16,11 +16,20 @@
 #include <linux/err.h>
 #include <linux/hrtimer.h>
 #include <linux/list.h>
+#include <linux/moduleparam.h>
 #include <linux/rbtree.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
 
 #include "power.h"
+
+/*
+ * A wake lock that user space takes through /sys/power/wake_lock without a time limit holds
+ * for this many milliseconds; 0: until it is released, as upstream. A lock taken with a time
+ * limit keeps its own.
+ */
+static unsigned int wakelock_untimed_ms __read_mostly = 500;
+module_param_named(untimed_ms, wakelock_untimed_ms, uint, 0644);
 
 static DEFINE_MUTEX(wakelocks_lock);
 
@@ -241,7 +250,12 @@ int pm_wake_lock(const char *buf)
 		do_div(timeout_ms, NSEC_PER_MSEC);
 		__pm_wakeup_event(wl->ws, timeout_ms);
 	} else {
-		__pm_stay_awake(wl->ws);
+		unsigned int ms = READ_ONCE(wakelock_untimed_ms);
+
+		if (ms)
+			__pm_wakeup_event(wl->ws, ms);
+		else
+			__pm_stay_awake(wl->ws);
 	}
 
 	wakelocks_lru_most_recent(wl);

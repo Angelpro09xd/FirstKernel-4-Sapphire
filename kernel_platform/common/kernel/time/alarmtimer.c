@@ -58,6 +58,13 @@ static DEFINE_SPINLOCK(freezer_delta_lock);
 #endif
 
 #ifdef CONFIG_RTC_CLASS
+
+/*
+ * An alarm due within two seconds stops a suspend. The system then stays awake until 5 ms
+ * after the alarm is due (Y), or for two seconds whenever it is due (N, as upstream).
+ */
+static bool alarm_short_hold __read_mostly = true;
+module_param_named(short_hold, alarm_short_hold, bool, 0644);
 /* rtc timer and device for setting alarm wakeups at suspend */
 static struct rtc_timer		rtctimer;
 static struct rtc_device	*rtcdev;
@@ -255,7 +262,14 @@ static int alarmtimer_suspend(struct device *dev)
 		return 0;
 
 	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
-		pm_wakeup_event(dev, 2 * MSEC_PER_SEC);
+		unsigned int hold = 2 * MSEC_PER_SEC;
+
+		if (READ_ONCE(alarm_short_hold)) {
+			s64 ahead = ktime_to_ms(min);
+
+			hold = (ahead > 0 ? ahead : 0) + 5;
+		}
+		pm_wakeup_event(dev, hold);
 		return -EBUSY;
 	}
 

@@ -43,9 +43,12 @@ static uint32_t binder_alloc_debug_mask = BINDER_DEBUG_USER_ERROR;
 module_param_named(debug_mask, binder_alloc_debug_mask,
 		   uint, 0644);
 
+/* k618 port binder_debug_off: as binder.c's binder_debug(), only the class on as shipped */
+#define BINDER_ALLOC_DEBUG_BUILT_IN BINDER_DEBUG_USER_ERROR
+
 #define binder_alloc_debug(mask, x...) \
 	do { \
-		if (binder_alloc_debug_mask & mask) \
+		if ((((mask) & BINDER_ALLOC_DEBUG_BUILT_IN) != 0) && (binder_alloc_debug_mask & (mask))) \
 			pr_info_ratelimited(x); \
 	} while (0)
 

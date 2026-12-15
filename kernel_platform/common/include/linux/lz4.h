@@ -85,8 +85,13 @@
 #define LZ4_STREAMSIZE_U64 ((1 << (LZ4_MEMORY_USAGE - 3)) + 4)
 #define LZ4_STREAMSIZE	(LZ4_STREAMSIZE_U64 * sizeof(unsigned long long))
 
-#define LZ4_STREAMHCSIZE        262192
-#define LZ4_STREAMHCSIZE_SIZET (262192 / sizeof(size_t))
+/*
+ * lib/lz4 is upstream LZ4 v1.10.1 (lz4_upgrade.py): the stream types below are upstream's sizes
+ * (LZ4_streamHC_t was 262192 bytes); the layouts of the *_internal structures are the old
+ * library's, which only lib/lz4/lz4_decompress.c's pre-boot build still uses.
+ */
+#define LZ4_STREAMHCSIZE        262200
+#define LZ4_STREAMHCSIZE_SIZET (262200 / sizeof(size_t))
 
 #define LZ4_STREAMDECODESIZE_U64	4
 #define LZ4_STREAMDECODESIZE		 (LZ4_STREAMDECODESIZE_U64 * \

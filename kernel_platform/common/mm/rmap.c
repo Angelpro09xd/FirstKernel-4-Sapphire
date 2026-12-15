@@ -73,6 +73,8 @@
 #include <linux/page_idle.h>
 #include <linux/memremap.h>
 #include <linux/userfaultfd_k.h>
+#include <linux/random.h>
+#include <linux/sysctl.h>
 #include <linux/mm_inline.h>
 #include <linux/oom.h>
 
@@ -828,7 +830,80 @@ struct folio_referenced_arg {
 	int referenced;
 	vm_flags_t vm_flags;
 	struct mem_cgroup *memcg;
+	enum folio_ref_why stop;	/* k618 port rmap_stop */
 };
+
+/*
+ * k618 port rmap_stop -- vm.rmap_walk_stop: reclaim's two looks at a folio's
+ * references end the walk over its mappings once what they decide is settled
+ * (Huawei's CONFIG_STOP_PAGE_REF; on 5.15 tools/kernel-patches/rmap_stop.py).
+ * A folio of a library that every process maps has hundreds of mappings to
+ * visit, and the first one or two of them that referenced it decide.
+ * vm.rmap_walk_stops: walks ended early (a statistic: not exact).
+ */
+static int sysctl_rmap_walk_stop __read_mostly = 1;
+static unsigned long rmap_walk_stops;
+
+static enum folio_ref_why folio_referenced_stop(struct folio *folio,
+						enum folio_ref_why why)
+{
+	if (why == FOLIO_REF_ALL || !READ_ONCE(sysctl_rmap_walk_stop) ||
+	    lru_gen_enabled())
+		return FOLIO_REF_ALL;
+	/* the active list keeps only file folios for having been referenced */
+	if (why == FOLIO_REF_ACTIVE && folio_test_swapbacked(folio))
+		return FOLIO_REF_ALL;
+	/*
+	 * A walk that ends early leaves the accessed bits of the mappings it did
+	 * not get to, and they would count the next time although the folio may
+	 * not have been touched since. Every other walk, on average, goes all the
+	 * way and clears them.
+	 */
+	if (get_random_u32() & 1)
+		return FOLIO_REF_ALL;
+	return why;
+}
+
+/* is what the caller will do with the folio settled by the references so far? */
+static bool folio_referenced_settled(struct folio *folio,
+				     struct folio_referenced_arg *pra)
+{
+	if (pra->referenced <= 0)
+		return false;
+	/* a file folio referenced through an executable mapping stays active */
+	if (pra->stop == FOLIO_REF_ACTIVE)
+		return pra->vm_flags & VM_EXEC;
+	/* what makes folio_check_references() activate a folio */
+	if (folio_test_referenced(folio) || pra->referenced > 1)
+		return true;
+	return (pra->vm_flags & VM_EXEC) && !folio_test_swapbacked(folio);
+}
+
+static const struct ctl_table rmap_stop_sysctls[] = {
+	{
+		.procname	= "rmap_walk_stop",
+		.data		= &sysctl_rmap_walk_stop,
+		.maxlen		= sizeof(sysctl_rmap_walk_stop),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= SYSCTL_ZERO,
+		.extra2		= SYSCTL_ONE,
+	},
+	{
+		.procname	= "rmap_walk_stops",
+		.data		= &rmap_walk_stops,
+		.maxlen		= sizeof(rmap_walk_stops),
+		.mode		= 0444,
+		.proc_handler	= proc_doulongvec_minmax,
+	},
+};
+
+static int __init rmap_stop_sysctl_init(void)
+{
+	register_sysctl_init("vm", rmap_stop_sysctls);
+	return 0;
+}
+late_initcall(rmap_stop_sysctl_init);
 
 /*
  * arg: folio_referenced_arg will be passed
@@ -893,6 +968,9 @@ static bool folio_referenced_one(struct folio *folio,
 		} else if (pvmw.pte) {
 			bool young = false;
 
+			/* k618 port look_around: the classic LRU's call of the hook (mm/vmscan.c) */
+			trace_android_vh_look_around(&pvmw, folio, vma, &referenced);
+
 			/*
 			 * PFN swap PTEs, such as device-exclusive ones, that
 			 * actually map pages are "old" from a CPU perspective.
@@ -928,6 +1006,12 @@ static bool folio_referenced_one(struct folio *folio,
 
 	if (!pra->mapcount)
 		return false; /* To break the loop */
+
+	/* k618 port rmap_stop */
+	if (pra->stop != FOLIO_REF_ALL && folio_referenced_settled(folio, pra)) {
+		rmap_walk_stops++;
+		return false;
+	}
 
 	return true;
 }
@@ -968,8 +1052,8 @@ static bool invalid_folio_referenced_vma(struct vm_area_struct *vma, void *arg)
  * Return: The number of mappings which referenced the folio. Return -1 if
  * the function bailed out due to rmap lock contention.
  */
-int folio_referenced(struct folio *folio, int is_locked,
-		     struct mem_cgroup *memcg, vm_flags_t *vm_flags)
+int folio_referenced_why(struct folio *folio, enum folio_ref_why why, int is_locked,
+			 struct mem_cgroup *memcg, vm_flags_t *vm_flags)
 {
 	bool we_locked = false;
 	struct folio_referenced_arg pra = {
@@ -997,6 +1081,7 @@ int folio_referenced(struct folio *folio, int is_locked,
 			return 1;
 	}
 
+	pra.stop = folio_referenced_stop(folio, why);	/* k618 port rmap_stop */
 	rmap_walk(folio, &rwc);
 	*vm_flags = pra.vm_flags;
 
@@ -1004,6 +1089,13 @@ int folio_referenced(struct folio *folio, int is_locked,
 		folio_unlock(folio);
 
 	return rwc.contended ? -1 : pra.referenced;
+}
+
+/* k618 port rmap_stop: every mapping -- what modules get, all there was before vm.rmap_walk_stop */
+int folio_referenced(struct folio *folio, int is_locked,
+		     struct mem_cgroup *memcg, vm_flags_t *vm_flags)
+{
+	return folio_referenced_why(folio, FOLIO_REF_ALL, is_locked, memcg, vm_flags);
 }
 EXPORT_SYMBOL_GPL(folio_referenced);
 

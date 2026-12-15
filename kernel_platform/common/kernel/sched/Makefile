@@ -37,4 +37,6 @@ obj-y += core.o
 obj-y += fair.o
 obj-y += build_policy.o
 obj-y += build_utility.o
+# k618: schedutilmium and slim WALT, units of their own (kernel-6.18/k618_sched.py)
+obj-$(CONFIG_CPU_FREQ_GOV_SUGOV_EXT) += cpufreq_sugov_ext.o slim_walt.o
 obj-$(CONFIG_ANDROID_VENDOR_HOOKS) += vendor_hooks.o

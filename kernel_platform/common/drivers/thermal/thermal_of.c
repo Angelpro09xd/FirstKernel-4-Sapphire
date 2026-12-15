@@ -148,8 +148,9 @@ static struct device_node *of_thermal_zone_find(struct device_node *sensor, int 
 		count = of_count_phandle_with_args(child, "thermal-sensors",
 						   "#thermal-sensor-cells");
 		if (count <= 0) {
-			pr_err("%pOFn: missing thermal sensor\n", child);
-			return ERR_PTR(-EINVAL);
+			/* k618: a zone without a sensor (the phone's socd) is skipped, as 5.15 did */
+			pr_debug("%pOFn: missing thermal sensor\n", child);
+			continue;
 		}
 
 		for (i = 0; i < count; i++) {

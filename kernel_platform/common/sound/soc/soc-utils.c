@@ -144,19 +144,12 @@ static int dummy_dma_open(struct snd_soc_component *component,
 			  struct snd_pcm_substream *substream)
 {
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
-	int i;
 
 	/*
-	 * If there are other components associated with rtd, we shouldn't
-	 * override their hwparams
+	 * Only set dummy hwparams when no real DMA component has already populated
+	 * runtime->hw (upstream loop matched dummy_platform itself and bailed early).
 	 */
-	for_each_rtd_components(rtd, i, component) {
-		if (component->driver == &dummy_platform)
-			return 0;
-	}
-
-	/* BE's dont need dummy params */
-	if (!rtd->dai_link->no_pcm)
+	if (!rtd->dai_link->no_pcm && !substream->runtime->hw.buffer_bytes_max)
 		snd_soc_set_runtime_hwparams(substream, &dummy_dma_hardware);
 
 	return 0;

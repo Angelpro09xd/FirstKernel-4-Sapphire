@@ -745,7 +745,23 @@ static void queue_oom_reaper(struct task_struct *tsk)
 }
 
 #ifdef CONFIG_SYSCTL
+/*
+ * k618 port kill_reap -- vm.reap_killed_mb: a process killed by another one is
+ * handed to the OOM reaper when it has more than this much anonymous memory and
+ * swap (in MB), so that the memory comes back without waiting for all its
+ * threads to exit (kernel/signal.c). 0: never.
+ */
+int sysctl_reap_killed_mb __read_mostly = 32;
+
 static const struct ctl_table vm_oom_kill_table[] = {
+	{
+		.procname	= "reap_killed_mb",
+		.data		= &sysctl_reap_killed_mb,
+		.maxlen		= sizeof(sysctl_reap_killed_mb),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= SYSCTL_ZERO,
+	},
 	{
 		.procname	= "panic_on_oom",
 		.data		= &sysctl_panic_on_oom,

@@ -201,9 +201,16 @@ static int qcom_geni_serial_request_port(struct uart_port *uport)
 	struct platform_device *pdev = to_platform_device(uport->dev);
 	struct qcom_geni_serial_port *port = to_dev_port(uport);
 
+	if (uport->membase)
+		return 0;
+
 	uport->membase = devm_platform_ioremap_resource(pdev, 0);
-	if (IS_ERR(uport->membase))
-		return PTR_ERR(uport->membase);
+	if (IS_ERR(uport->membase)) {
+		int ret = PTR_ERR(uport->membase);
+
+		uport->membase = NULL;
+		return ret;
+	}
 	port->se.base = uport->membase;
 	return 0;
 }
@@ -1894,6 +1901,9 @@ static int qcom_geni_serial_resume(struct device *dev)
 	struct qcom_geni_serial_port *port = dev_get_drvdata(dev);
 	struct uart_port *uport = &port->uport;
 	struct qcom_geni_private_data *private_data = uport->private_data;
+
+	if (uart_console(uport) && !uart_console_registered(uport))
+		return 0;
 
 	ret = uart_resume_port(private_data->drv, uport);
 	if (uart_console(uport)) {

@@ -717,13 +717,20 @@ static void __init populate_initrd_image(char *err)
 
 static void __init do_populate_rootfs(void *unused, async_cookie_t cookie)
 {
-	/* Load the built in initramfs */
-	char *err = unpack_to_rootfs(__initramfs_start, __initramfs_size);
-	if (err)
-		panic_show_mem("%s", err); /* Failed to decompress INTERNAL initramfs */
+	char *err;
 
-	if (!initrd_start || IS_ENABLED(CONFIG_INITRAMFS_FORCE))
+	/*
+	 * k618 initramfs_last: the built-in initramfs goes on after the ramdisk the bootloader passes
+	 * (the device's own vendor_boot and init_boot: its fstab, its init, its recovery), so that
+	 * what it carries -- our modules and their lists -- wins where both have a file. With no
+	 * ramdisk passed, or with INITRAMFS_FORCE, it is the only one.
+	 */
+	if (!initrd_start || IS_ENABLED(CONFIG_INITRAMFS_FORCE)) {
+		err = unpack_to_rootfs(__initramfs_start, __initramfs_size);
+		if (err)
+			panic_show_mem("%s", err); /* Failed to decompress INTERNAL initramfs */
 		goto done;
+	}
 
 	if (IS_ENABLED(CONFIG_BLK_DEV_RAM))
 		printk(KERN_INFO "Trying to unpack rootfs image as initramfs...\n");
@@ -738,6 +745,11 @@ static void __init do_populate_rootfs(void *unused, async_cookie_t cookie)
 		printk(KERN_EMERG "Initramfs unpacking failed: %s\n", err);
 #endif
 	}
+
+	/* k618 initramfs_last: and the built-in one over it */
+	err = unpack_to_rootfs(__initramfs_start, __initramfs_size);
+	if (err)
+		panic_show_mem("%s", err); /* Failed to decompress INTERNAL initramfs */
 
 done:
 	security_initramfs_populated();

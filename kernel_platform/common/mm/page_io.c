@@ -25,6 +25,11 @@
 #include <linux/sched/task.h>
 #include <linux/delayacct.h>
 #include <linux/zswap.h>
+#include <linux/kfifo.h>
+#include <linux/kthread.h>
+#include <linux/sched/mm.h>
+#include <linux/sysctl.h>
+#include "internal.h"
 #include "swap.h"
 
 #undef CREATE_TRACE_POINTS
@@ -238,6 +243,194 @@ static void swap_zeromap_folio_clear(struct folio *folio)
 }
 
 /*
+ * k618 port kcompressd -- vm.kcompressd: kswapd hands the anon folios it writes to zram (a device
+ * that compresses inside the write call: __SWP_WRITE_SYNCHRONOUS_IO) to per-node kcompressd
+ * threads instead of compressing them itself, and goes on scanning (the kcompressd proposal
+ * posted to linux-mm in 2025, as on the phone's 5.15 kernel). The folio stays
+ * locked until a thread has written it, as during kswapd's own write, so a fault on it, swapoff
+ * and anything else that wants it waits on the folio lock as before; with the queue (256 folios
+ * a node) full, kswapd writes it itself. The value is how many threads per node may work (0:
+ * off, at most 4): the first takes every folio, each further one joins while the backlog is
+ * another quarter of the queue deep. Direct reclaim and every other writer, shmem and large
+ * folios write in place as before. The threads are a reclaim context like kswapd (PF_MEMALLOC:
+ * may use the reserves, never reclaim themselves; their time counts as memory stall for PSI, as
+ * kswapd's own does), are not freezable, so that a queued folio never stays locked across a
+ * suspend, and follow vm.reclaim_cpus (mm/vmscan.c) each time they wake. kswapd frees what they
+ * wrote: back on the LRU, a written folio goes to the cold end; still in kswapd's batch, it gets
+ * a second pass (kcompressd_written() in mm/vmscan.c).
+ *   vm.kcompressd_pages  folios the threads wrote; vm.kcompressd_freed  folios the second pass
+ *                        freed (statistics: not exact)
+ */
+int vm_kcompressd = 2;
+unsigned long kcompressd_freed;
+static unsigned long kcompressd_pages;
+
+#define KCOMPRESSD_QUEUE	256	/* folios a node */
+#define KCOMPRESSD_THREADS	4	/* a node: the most vm.kcompressd allows */
+
+struct kcompressd {
+	spinlock_t lock;		/* the producer: kswapd */
+	int nid;
+	struct kcompressd_worker {
+		struct kcompressd *kc;
+		wait_queue_head_t wait;
+	} worker[KCOMPRESSD_THREADS];
+	DECLARE_KFIFO(fifo, struct folio *, KCOMPRESSD_QUEUE);
+};
+
+static struct kcompressd *kcompressd_of[MAX_NUMNODES] __read_mostly;
+
+static bool kcompressd_queue(struct folio *folio)
+{
+	int threads = min(READ_ONCE(vm_kcompressd), KCOMPRESSD_THREADS), i;
+	unsigned long flags;
+	struct kcompressd *kc;
+	unsigned int queued;
+
+	if (threads <= 0 || !current_is_kswapd())
+		return false;
+	/* anon folios of one page, to a device that compresses in the write call (zram) */
+	flags = data_race(__swap_entry_to_info(folio->swap)->flags);
+	if (!folio_test_anon(folio) || folio_test_large(folio) ||
+	    (flags & (SWP_FS_OPS | __SWP_WRITE_SYNCHRONOUS_IO)) != __SWP_WRITE_SYNCHRONOUS_IO)
+		return false;
+	kc = READ_ONCE(kcompressd_of[folio_nid(folio)]);
+	if (!kc)
+		return false;
+	folio_get(folio);
+	spin_lock(&kc->lock);
+	queued = kfifo_in(&kc->fifo, &folio, 1) ? kfifo_len(&kc->fifo) : 0;
+	spin_unlock(&kc->lock);
+	if (!queued) {
+		folio_put(folio);
+		return false;	/* the queue is full: kswapd writes it itself */
+	}
+	/* the first thread for any folio, one more for each further quarter of the queue */
+	threads = min_t(int, threads, 1 + (queued - 1) / (KCOMPRESSD_QUEUE / KCOMPRESSD_THREADS));
+	for (i = 0; i < threads; i++)
+		if (wq_has_sleeper(&kc->worker[i].wait))
+			wake_up_interruptible(&kc->worker[i].wait);
+	return true;
+}
+
+static void kcompressd_write(struct folio *folio)
+{
+	/* as at the start of swap_writeout(): the owner may have gone while it was queued */
+	if (folio_free_swap(folio)) {
+		trace_android_vh_shrink_folio_lock_owner_clear(folio);
+		folio_unlock(folio);
+	} else {
+		__swap_writepage(folio, NULL);
+		kcompressd_pages++;
+		/*
+		 * kswapd met it still locked and kept it. Back on the LRU by now, it goes to the
+		 * cold end, where the next scan frees it, as kswapd would have right away had it
+		 * written the folio itself; still off the LRU, kswapd's second pass frees it
+		 * (kcompressd_written() in mm/vmscan.c).
+		 */
+		folio_rotate_reclaimable(folio);
+	}
+	folio_put(folio);
+}
+
+static int kcompressd(void *arg)
+{
+	struct kcompressd_worker *w = arg;
+	struct kcompressd *kc = w->kc;
+	unsigned long pflags;
+	struct folio *folio;
+
+	/*
+	 * As kswapd: may use the reserves, never reclaims itself. Not freezable: a queued (locked)
+	 * folio is always written, also while the system suspends.
+	 */
+	current->flags |= PF_MEMALLOC;
+	while (!kthread_should_stop()) {
+		const struct cpumask *node = cpumask_of_node(kc->nid);
+
+		wait_event_interruptible(w->wait, !kfifo_is_empty(&kc->fifo) ||
+					 kthread_should_stop());
+		/* the node's reclaim CPUs (vm.reclaim_cpus, mm/vmscan.c) */
+		reclaim_cpus_follow(cpumask_empty(node) ? cpu_online_mask : node);
+		psi_memstall_enter(&pflags);
+		__fs_reclaim_acquire(_THIS_IP_);
+		while (kfifo_out_spinlocked_noirqsave(&kc->fifo, &folio, 1, &kc->lock)) {
+			kcompressd_write(folio);
+			cond_resched();
+		}
+		__fs_reclaim_release(_THIS_IP_);
+		psi_memstall_leave(&pflags);
+	}
+	return 0;
+}
+
+static const struct ctl_table kcompressd_sysctls[] = {
+	{
+		.procname	= "kcompressd",
+		.data		= &vm_kcompressd,
+		.maxlen		= sizeof(vm_kcompressd),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= SYSCTL_ZERO,
+		.extra2		= SYSCTL_FOUR,
+	},
+	{
+		.procname	= "kcompressd_pages",
+		.data		= &kcompressd_pages,
+		.maxlen		= sizeof(kcompressd_pages),
+		.mode		= 0444,
+		.proc_handler	= proc_doulongvec_minmax,
+	},
+	{
+		.procname	= "kcompressd_freed",
+		.data		= &kcompressd_freed,
+		.maxlen		= sizeof(kcompressd_freed),
+		.mode		= 0444,
+		.proc_handler	= proc_doulongvec_minmax,
+	},
+};
+
+static int __init kcompressd_init(void)
+{
+	int nid, i;
+
+	for_each_node_state(nid, N_MEMORY) {
+		struct kcompressd *kc = kzalloc_node(sizeof(*kc), GFP_KERNEL, nid);
+
+		if (!kc) {
+			pr_err("kcompressd%d: no memory, kswapd compresses in place\n", nid);
+			continue;
+		}
+		spin_lock_init(&kc->lock);
+		INIT_KFIFO(kc->fifo);
+		kc->nid = nid;
+		/* every queue first: kswapd may wake one whose thread did not start (a no-op) */
+		for (i = 0; i < KCOMPRESSD_THREADS; i++) {
+			kc->worker[i].kc = kc;
+			init_waitqueue_head(&kc->worker[i].wait);
+		}
+		for (i = 0; i < KCOMPRESSD_THREADS; i++) {
+			struct task_struct *t;
+
+			t = i ? kthread_run(kcompressd, &kc->worker[i], "kcompressd%d:%d", nid, i) :
+				kthread_run(kcompressd, &kc->worker[i], "kcompressd%d", nid);
+			if (IS_ERR(t)) {
+				pr_err("kcompressd%d: worker %d not started (%ld)\n", nid, i,
+				       PTR_ERR(t));
+				break;
+			}
+		}
+		if (i)
+			WRITE_ONCE(kcompressd_of[nid], kc);
+		else
+			kfree(kc);
+	}
+	register_sysctl_init("vm", kcompressd_sysctls);
+	return 0;
+}
+late_initcall(kcompressd_init);
+
+/*
  * We may have stale swap cache pages in memory: notice
  * them here and get rid of the unnecessary final write.
  */
@@ -285,6 +478,8 @@ int swap_writeout(struct folio *folio, struct swap_iocb **swap_plug)
 		return AOP_WRITEPAGE_ACTIVATE;
 	}
 
+	if (kcompressd_queue(folio))	/* k618 port kcompressd */
+		return 0;	/* still locked: a kcompressd thread writes it */
 	__swap_writepage(folio, swap_plug);
 	return 0;
 out_unlock:

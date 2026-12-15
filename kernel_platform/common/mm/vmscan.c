@@ -14,6 +14,7 @@
 
 #include <linux/mm.h>
 #include <linux/sched/mm.h>
+#include <linux/sched/rt.h>
 #include <linux/module.h>
 #include <linux/gfp.h>
 #include <linux/kernel_stat.h>
@@ -177,6 +178,13 @@ struct scan_control {
 	/* Number of pages freed so far during a call to shrink_zones() */
 	unsigned long nr_reclaimed;
 
+	/*
+	 * k618 port rmap_mapcount_keep: folios this run asked about, and how many of
+	 * them it kept for the number of processes that map them
+	 */
+	unsigned long nr_mapcount_asked;
+	unsigned long nr_mapcount_kept;
+
 	struct {
 		unsigned int dirty;
 		unsigned int unqueued_dirty;
@@ -212,7 +220,7 @@ struct scan_control {
 /*
  * From 0 .. MAX_SWAPPINESS.  Higher means more swappy.
  */
-int vm_swappiness = 60;
+int vm_swappiness = 100;
 
 static int sc_swappiness(struct scan_control *sc, struct mem_cgroup *memcg)
 {
@@ -945,6 +953,304 @@ static bool lru_gen_set_refs(struct folio *folio, const vm_flags_t vm_flags)
 }
 #endif /* CONFIG_LRU_GEN */
 
+/*
+ * k618 port look_around -- vm.look_around: when reclaim's walk over the mappings of a folio on
+ * the inactive list finds one of its PTEs young, the other PTEs of that page table around it (16
+ * in all, inside the PMD and the VMA) are aged in the same pass and the folios that were young
+ * there are marked; when reclaim later asks about one of them, the mark is its answer -- kept,
+ * or activated if it was referenced before -- without a walk of its own. The classic LRU's
+ * counterpart of MGLRU's lru_gen_look_around() (after OnePlus' memload_opt look_around),
+ * on GKI's own vendor hooks, registered only while the switch is on: android_vh_look_around
+ * (folio_referenced_one(), mm/rmap.c), android_vh_check_folio_look_around_ref
+ * (folio_check_references()), android_vh_test_clear_look_around_ref (prep_new_page()) and
+ * android_vh_look_around_migrate_folio (folio_migrate_flags()); no module this phone loads
+ * registers any of them. Nothing while MGLRU is on (it looks around itself), nothing in
+ * VM_SPECIAL or hugetlb mappings. vm.look_around_skipped: walks saved (a statistic: not exact).
+ *
+ * The mark: a PG_ flag cannot be added without changing the KMI, so it is the spare bit of
+ * folio->flags just above them, as on 5.15. Bits NR_PAGEFLAGS (30) to LRU_REFS_PGOFF - 1 (52)
+ * are unused in this build; the 18 Pro Max's mi_mtmr.ko keeps marks of its own in bits 46-51,
+ * and memory allocation profiling's compressed mode (only with "compressed" on the command line)
+ * keeps its tags in all of them: look_around stays off then.
+ */
+#define PG_look_around		(__NR_PAGEFLAGS + 1)
+#define MI_MTMR_FIRST_FLAG	46
+#define LOOK_AROUND_MAX		8	/* PTEs on either side of the young one */
+
+static int sysctl_look_around __read_mostly = 1;
+static unsigned long look_around_skipped;
+static DEFINE_MUTEX(look_around_lock);
+static bool look_around_on;
+
+/* a young neighbour: as MGLRU's walk_update_folio(), its PTEs' dirty bit goes to the folio */
+static void look_around_mark(struct folio *folio, struct vm_area_struct *vma, bool dirty)
+{
+	if (dirty && !folio_test_dirty(folio) &&
+	    !(folio_test_anon(folio) && folio_test_swapbacked(folio) &&
+	      !folio_test_swapcache(folio)))
+		folio_mark_dirty(folio);
+	if (!test_bit(PG_look_around, &folio->flags.f))
+		set_bit(PG_look_around, &folio->flags.f);
+	if (vma->vm_flags & VM_EXEC)
+		folio_set_referenced(folio);
+}
+
+/* the PTEs around the young one at pvmw->address, under its page table lock */
+static void look_around(struct page_vma_mapped_walk *pvmw, struct folio *folio)
+{
+	struct vm_area_struct *vma = pvmw->vma;
+	struct pglist_data *pgdat = folio_pgdat(folio);
+	unsigned long addr = pvmw->address, start, end;
+	struct folio *last = NULL;
+	bool dirty = false;
+	pte_t *pte;
+	int i;
+
+	lockdep_assert_held(pvmw->ptl);
+
+	start = max(addr & PMD_MASK, vma->vm_start);
+	end = min(addr | ~PMD_MASK, vma->vm_end - 1) + 1;
+	if (end - start > 2 * LOOK_AROUND_MAX * PAGE_SIZE) {
+		if (addr - start < LOOK_AROUND_MAX * PAGE_SIZE)
+			end = start + 2 * LOOK_AROUND_MAX * PAGE_SIZE;
+		else if (end - addr < LOOK_AROUND_MAX * PAGE_SIZE)
+			start = end - 2 * LOOK_AROUND_MAX * PAGE_SIZE;
+		else {
+			start = addr - LOOK_AROUND_MAX * PAGE_SIZE;
+			end = addr + LOOK_AROUND_MAX * PAGE_SIZE;
+		}
+	}
+	pte = pvmw->pte - (addr - start) / PAGE_SIZE;
+
+	arch_enter_lazy_mmu_mode();
+	for (i = 0, addr = start; addr != end; i++, addr += PAGE_SIZE) {
+		pte_t ptent = ptep_get(pte + i);
+		unsigned long pfn = pte_pfn(ptent);
+		struct folio *young;
+
+		if (!pte_present(ptent) || is_zero_pfn(pfn) || pte_special(ptent))
+			continue;
+		if (!pte_young(ptent) && !mm_has_notifiers(vma->vm_mm))
+			continue;
+		if (!pfn_valid(pfn) || pfn < pgdat->node_start_pfn ||
+		    pfn >= pgdat_end_pfn(pgdat))
+			continue;
+		young = pfn_folio(pfn);
+		if (folio_nid(young) != pgdat->node_id)
+			continue;
+		if (!ptep_clear_young_notify(vma, addr, pte + i))
+			continue;
+		if (young != last) {
+			if (last)
+				look_around_mark(last, vma, dirty);
+			last = young;
+			dirty = false;
+		}
+		if (pte_dirty(ptent))
+			dirty = true;
+	}
+	if (last)
+		look_around_mark(last, vma, dirty);
+	arch_leave_lazy_mmu_mode();
+}
+
+/* android_vh_look_around: a mapping of a folio reclaim asks about, its PTE in pvmw */
+static void look_around_probe(void *unused, struct page_vma_mapped_walk *pvmw,
+			      struct folio *folio, struct vm_area_struct *vma, int *referenced)
+{
+	if (lru_gen_enabled() || folio_test_active(folio) ||
+	    (vma->vm_flags & (VM_SEQ_READ | VM_RAND_READ | VM_SPECIAL | VM_HUGETLB)) ||
+	    !pte_young(ptep_get(pvmw->pte)))
+		return;
+	look_around(pvmw, folio);
+	*referenced += 1;
+}
+
+/* android_vh_check_folio_look_around_ref: seen in use by a neighbour's walk, no walk of its own */
+static void look_around_check_probe(void *unused, struct folio *folio, int *ret)
+{
+	/* a decision taken before (mi_mtmr.ko's page_should_be_protected) stands */
+	if (*ret || lru_gen_enabled() || !test_bit(PG_look_around, &folio->flags.f) ||
+	    !test_and_clear_bit(PG_look_around, &folio->flags.f))
+		return;
+	look_around_skipped++;
+	if (folio_test_referenced(folio)) {
+		*ret = FOLIOREF_ACTIVATE;
+	} else {
+		folio_set_referenced(folio);
+		*ret = FOLIOREF_KEEP;
+	}
+}
+
+/* android_vh_test_clear_look_around_ref: every page allocated -- a read, unless a mark is left */
+static void look_around_alloc_probe(void *unused, struct page *page)
+{
+	if (unlikely(test_bit(PG_look_around, &page->flags.f)))
+		clear_bit(PG_look_around, &page->flags.f);
+}
+
+/* android_vh_look_around_migrate_folio: the mark goes over as a reference */
+static void look_around_migrate_probe(void *unused, struct folio *old, struct folio *new)
+{
+	if (test_bit(PG_look_around, &old->flags.f) &&
+	    test_and_clear_bit(PG_look_around, &old->flags.f))
+		folio_set_referenced(new);
+}
+
+/* with look_around_lock held */
+static int look_around_set(bool on)
+{
+	int ret;
+
+	if (on == look_around_on)
+		return 0;
+	if (!on) {
+		unregister_trace_android_vh_look_around(look_around_probe, NULL);
+		unregister_trace_android_vh_check_folio_look_around_ref(look_around_check_probe,
+									NULL);
+		unregister_trace_android_vh_look_around_migrate_folio(look_around_migrate_probe,
+								      NULL);
+		unregister_trace_android_vh_test_clear_look_around_ref(look_around_alloc_probe,
+								       NULL);
+		look_around_on = false;
+		return 0;
+	}
+#ifdef CONFIG_MEM_ALLOC_PROFILING
+	if (static_key_enabled(&mem_profiling_compressed))
+		return -EBUSY;
+#endif
+	ret = register_trace_android_vh_test_clear_look_around_ref(look_around_alloc_probe, NULL);
+	if (ret)
+		goto out;
+	ret = register_trace_android_vh_look_around_migrate_folio(look_around_migrate_probe, NULL);
+	if (ret)
+		goto out_alloc;
+	ret = register_trace_android_vh_check_folio_look_around_ref(look_around_check_probe, NULL);
+	if (ret)
+		goto out_migrate;
+	ret = register_trace_android_vh_look_around(look_around_probe, NULL);
+	if (ret)
+		goto out_check;
+	look_around_on = true;
+	return 0;
+
+out_check:
+	unregister_trace_android_vh_check_folio_look_around_ref(look_around_check_probe, NULL);
+out_migrate:
+	unregister_trace_android_vh_look_around_migrate_folio(look_around_migrate_probe, NULL);
+out_alloc:
+	unregister_trace_android_vh_test_clear_look_around_ref(look_around_alloc_probe, NULL);
+out:
+	pr_err("look_around: vendor hooks not registered: %d\n", ret);
+	return ret;
+}
+
+static int look_around_sysctl(const struct ctl_table *table, int write, void *buffer,
+			      size_t *lenp, loff_t *ppos)
+{
+	int ret;
+
+	mutex_lock(&look_around_lock);
+	ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
+	if (!ret && write) {
+		ret = look_around_set(READ_ONCE(sysctl_look_around));
+		if (ret)
+			WRITE_ONCE(sysctl_look_around, look_around_on);
+	}
+	mutex_unlock(&look_around_lock);
+	return ret;
+}
+
+static const struct ctl_table look_around_sysctls[] = {
+	{
+		.procname	= "look_around",
+		.data		= &sysctl_look_around,
+		.maxlen		= sizeof(sysctl_look_around),
+		.mode		= 0644,
+		.proc_handler	= look_around_sysctl,
+		.extra1		= SYSCTL_ZERO,
+		.extra2		= SYSCTL_ONE,
+	},
+	{
+		.procname	= "look_around_skipped",
+		.data		= &look_around_skipped,
+		.maxlen		= sizeof(look_around_skipped),
+		.mode		= 0444,
+		.proc_handler	= proc_doulongvec_minmax,
+	},
+};
+
+static int __init look_around_init(void)
+{
+	/* under the fields packed at the top of folio->flags, and under mi_mtmr.ko's marks */
+	BUILD_BUG_ON(PG_look_around >= LRU_REFS_PGOFF);
+	BUILD_BUG_ON(PG_look_around >= MI_MTMR_FIRST_FLAG);
+
+	mutex_lock(&look_around_lock);
+	if (look_around_set(READ_ONCE(sysctl_look_around)))
+		WRITE_ONCE(sysctl_look_around, 0);
+	mutex_unlock(&look_around_lock);
+	register_sysctl_init("vm", look_around_sysctls);
+	return 0;
+}
+late_initcall(look_around_init);
+
+/*
+ * k618 port rmap_mapcount_keep -- vm.rmap_mapcount_keep: a folio mapped by that
+ * many processes or more is taken as in use -- activated, or left on the active
+ * list -- without the walk over its mappings that would find out (Xiaomi's
+ * mi_rmap_efficiency rule, here for both places that ask; on 5.15
+ * tools/kernel-patches/rmap_mapcount.py). vm.rmap_mapcount_kept: folios kept.
+ */
+static int sysctl_rmap_mapcount_keep __read_mostly = 32;
+static unsigned long rmap_mapcount_kept;	/* a statistic: not exact */
+
+static bool rmap_mapcount_keeps(struct folio *folio, struct scan_control *sc)
+{
+	int min = READ_ONCE(sysctl_rmap_mapcount_keep);
+
+	if (min < 2 || lru_gen_enabled())
+		return false;
+	sc->nr_mapcount_asked++;
+	if (folio_mapcount(folio) < min)
+		return false;
+	/*
+	 * Once this run has had to try harder, not more than one folio in 16 of
+	 * those it asked about: memory that many processes share cannot starve it.
+	 */
+	if (sc->priority < DEF_PRIORITY - 2 &&
+	    sc->nr_mapcount_kept > (sc->nr_mapcount_asked >> 4))
+		return false;
+	sc->nr_mapcount_kept++;
+	rmap_mapcount_kept++;
+	return true;
+}
+
+static const struct ctl_table rmap_mapcount_sysctls[] = {
+	{
+		.procname	= "rmap_mapcount_keep",
+		.data		= &sysctl_rmap_mapcount_keep,
+		.maxlen		= sizeof(sysctl_rmap_mapcount_keep),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= SYSCTL_ZERO,
+	},
+	{
+		.procname	= "rmap_mapcount_kept",
+		.data		= &rmap_mapcount_kept,
+		.maxlen		= sizeof(rmap_mapcount_kept),
+		.mode		= 0444,
+		.proc_handler	= proc_doulongvec_minmax,
+	},
+};
+
+static int __init rmap_mapcount_sysctl_init(void)
+{
+	register_sysctl_init("vm", rmap_mapcount_sysctls);
+	return 0;
+}
+late_initcall(rmap_mapcount_sysctl_init);
+
 static enum folio_references folio_check_references(struct folio *folio,
 						  struct scan_control *sc)
 {
@@ -959,8 +1265,12 @@ static enum folio_references folio_check_references(struct folio *folio,
 	if (ret)
 		return ret;
 
-	referenced_ptes = folio_referenced(folio, 1, sc->target_mem_cgroup,
-					   &vm_flags);
+	/* k618 port rmap_mapcount_keep: so many processes map it that one of them uses it */
+	if (rmap_mapcount_keeps(folio, sc))
+		return FOLIOREF_ACTIVATE;
+
+	referenced_ptes = folio_referenced_why(folio, FOLIO_REF_INACTIVE, 1,	/* k618 port rmap_stop */
+					       sc->target_mem_cgroup, &vm_flags);
 
 	/*
 	 * The supposedly reclaimable folio was found to be in a VM_LOCKED vma.
@@ -2127,6 +2437,71 @@ static int current_may_throttle(void)
 	return !(current->flags & PF_LOCAL_THROTTLE);
 }
 
+#ifdef CONFIG_SWAP
+/*
+ * k618 port kcompressd: the threads mostly write a folio while kswapd still holds it off the LRU
+ * with the rest of its batch (kswapd met it locked and kept it), so kcompressd_write()'s move to
+ * the cold end does not find it on the list, and it would go back to the head of the inactive
+ * list, kept in RAM and in zram until the list has come round. As MGLRU's evict_folios() does
+ * for a folio whose writeback ended while it was off the LRU (mainline 359a5e1416ca): the folios
+ * written meanwhile -- unlocked, clean, unmapped, still in the swap cache -- are set aside while
+ * the rest of the batch goes back (so that one still being written is on the LRU for
+ * kcompressd_write() to move), then get one more pass, which frees them.
+ */
+static void kcompressd_written(struct list_head *folio_list, struct list_head *written,
+			       struct scan_control *sc)
+{
+	struct folio *folio, *next;
+
+	if (!READ_ONCE(vm_kcompressd) || !current_is_kswapd())
+		return;
+	list_for_each_entry_safe(folio, next, folio_list, lru) {
+		if (!folio_test_anon(folio) || !folio_test_swapcache(folio) ||
+		    folio_test_large(folio) || folio_test_active(folio) ||
+		    folio_test_referenced(folio) || folio_test_unevictable(folio) ||
+		    folio_mapped(folio) || folio_test_locked(folio) ||
+		    folio_test_dirty(folio) || folio_test_writeback(folio))
+			continue;
+		list_move(&folio->lru, written);
+		/* (shrink_folio_list() counts it again) */
+		sc->nr_scanned -= folio_nr_pages(folio);
+	}
+}
+
+/* the second pass, and back to the LRU what it leaves (NR_ISOLATED went down with the batch) */
+static unsigned int kcompressd_retry(struct list_head *written, struct lruvec *lruvec,
+				     struct scan_control *sc)
+{
+	struct reclaim_stat stat;
+	unsigned int nr;
+
+	if (list_empty(written))
+		return 0;
+	nr = shrink_folio_list(written, lruvec_pgdat(lruvec), sc, &stat, false,
+			       lruvec_memcg(lruvec));
+	spin_lock_irq(&lruvec->lru_lock);
+	move_folios_to_lru(lruvec, written, true);
+	if (!cgroup_reclaim(sc))
+		__count_vm_events(PGSTEAL_KSWAPD, nr);
+	count_memcg_events(lruvec_memcg(lruvec), PGSTEAL_KSWAPD, nr);
+	__count_vm_events(PGSTEAL_ANON, nr);
+	spin_unlock_irq(&lruvec->lru_lock);
+	kcompressd_freed += nr;
+	return nr;
+}
+#else
+static inline void kcompressd_written(struct list_head *folio_list, struct list_head *written,
+				      struct scan_control *sc)
+{
+}
+
+static inline unsigned int kcompressd_retry(struct list_head *written, struct lruvec *lruvec,
+					    struct scan_control *sc)
+{
+	return 0;
+}
+#endif
+
 /*
  * shrink_inactive_list() is a helper for shrink_node().  It returns the number
  * of reclaimed pages
@@ -2136,6 +2511,7 @@ static unsigned long shrink_inactive_list(unsigned long nr_to_scan,
 		enum lru_list lru)
 {
 	LIST_HEAD(folio_list);
+	LIST_HEAD(written);	/* k618 port kcompressd: kcompressd_written() */
 	unsigned long nr_scanned = 0;
 	unsigned int nr_reclaimed = 0;
 	unsigned long nr_taken;
@@ -2179,6 +2555,7 @@ static unsigned long shrink_inactive_list(unsigned long nr_to_scan,
 
 	nr_reclaimed = shrink_folio_list(&folio_list, pgdat, sc, &stat, false,
 					 lruvec_memcg(lruvec));
+	kcompressd_written(&folio_list, &written, sc);	/* k618 port kcompressd */
 
 	spin_lock_irq(&lruvec->lru_lock);
 	move_folios_to_lru(lruvec, &folio_list, true);
@@ -2194,6 +2571,7 @@ static unsigned long shrink_inactive_list(unsigned long nr_to_scan,
 
 	lru_note_cost_unlock_irq(lruvec, file, stat.nr_pageout,
 					nr_scanned - nr_reclaimed);
+	nr_reclaimed += kcompressd_retry(&written, lruvec, sc);	/* k618 port kcompressd */
 
 	/*
 	 * If dirty folios are scanned that are not queued for IO, it
@@ -2314,13 +2692,20 @@ static void shrink_active_list(unsigned long nr_to_scan,
 			continue;
 		}
 
+		/* k618 port rmap_mapcount_keep: it stays active without a look at each mapping */
+		if (rmap_mapcount_keeps(folio, sc)) {
+			nr_rotated += folio_nr_pages(folio);
+			list_add(&folio->lru, &l_active);
+			continue;
+		}
+
 		trace_android_vh_page_referenced_check_bypass(folio, nr_to_scan, lru, &bypass);
 		if (bypass)
 			goto skip_folio_referenced;
 
 		/* Referenced or rmap lock contention: rotate */
-		if (folio_referenced(folio, 0, sc->target_mem_cgroup,
-				     &vm_flags) != 0) {
+		if (folio_referenced_why(folio, FOLIO_REF_ACTIVE, 0,	/* k618 port rmap_stop */
+					 sc->target_mem_cgroup, &vm_flags) != 0) {
 			/*
 			 * Identify referenced, file-backed active folios and
 			 * give them one more trip around the active list. So
@@ -6820,6 +7205,15 @@ retry:
 	return 0;
 }
 
+/*
+ * k618 port throttle_exempt -- vm.throttle_exempt: a thread with a real-time policy or a negative
+ * nice value is not put to sleep by throttle_direct_reclaim() when the reserves run low; it
+ * reclaims for itself right away, as kernel threads do (what OnePlus' kernels do for real-time and
+ * "UX" tasks). vm.throttle_exempt_count: how often that happened.
+ */
+static int vm_throttle_exempt = 1;
+static unsigned long vm_throttle_exempt_count;
+
 static bool allow_direct_reclaim(pg_data_t *pgdat)
 {
 	struct zone *zone;
@@ -6923,6 +7317,12 @@ static bool throttle_direct_reclaim(gfp_t gfp_mask, struct zonelist *zonelist,
 	trace_android_vh_throttle_direct_reclaim_bypass(&bypass);
 	if (bypass)
 		goto out;
+
+	/* k618 port throttle_exempt */
+	if (READ_ONCE(vm_throttle_exempt) && (rt_or_dl_task(current) || task_nice(current) < 0)) {
+		vm_throttle_exempt_count++;
+		goto out;
+	}
 
 	/* Account for the throttling */
 	count_vm_event(PGSCAN_DIRECT_THROTTLE);
@@ -7680,6 +8080,125 @@ static void kswapd_try_to_sleep(pg_data_t *pgdat, int alloc_order, int reclaim_o
 }
 
 /*
+ * k618 port kswapd_mid -- vm.kswapd_mid, vm.reclaim_cpus: kswapd runs on the reclaim CPUs, looked
+ * at again each time it is woken, and so do the kcompressd threads that write its zram folios
+ * (mm/page_io.c) each time they wake, as on the phone's 5.15 kernel. Not on the little cores:
+ * there reclaim took 2-2.5x the CPU time per page and the compositor, which runs there, missed
+ * 168-215 frames against 41 while apps started; not on the fastest cluster, which the app in
+ * front wants.
+ *   vm.reclaim_cpus  1 the middle clusters (default), 2 the slowest cluster where there is a
+ *                    faster one, 0 no preference; told apart by CPU capacity (little 302, middle
+ *                    891, prime 1024 on this phone; with fewer than three kinds there is no
+ *                    middle cluster, and no preference)
+ *   vm.kswapd_mid    1 kswapd follows vm.reclaim_cpus (default); 0 back to the CPUs of its node
+ *                    that its cpuset allows
+ * A thread moves the next time it wakes. 6.18 lets kswapd run on every CPU of its node and puts it
+ * back there whenever a CPU comes online (kthreads_online_cpu()). This vendor's perf HAL, once
+ * /proc/kswapd_c is there (perf_helper.ko), writes kswapd's pid into /dev/cpuset/kswapd (CPUs 0-7,
+ * from init.target.rc) when it starts and whenever that node signals, and has a perflock that
+ * writes the cpuset's cpus. Each of these takes effect at once and holds until kswapd next wakes,
+ * when it is narrowed to the reclaim CPUs again: only kswapd moves itself here, and only when its
+ * CPUs differ, so the two never go back and forth; with vm.kswapd_mid 0 the cpuset decides.
+ */
+static int vm_reclaim_cpus __read_mostly = 1;
+static int vm_kswapd_mid __read_mostly = 1;
+
+/* the CPUs vm.reclaim_cpus @which names: none where there is no such cluster */
+static void reclaim_cpus_mask(int which, struct cpumask *mask)
+{
+	unsigned long cap, lo = ULONG_MAX, hi = 0;
+	int cpu;
+
+	cpumask_clear(mask);
+	if (which != 1 && which != 2)
+		return;
+	for_each_possible_cpu(cpu) {
+		cap = arch_scale_cpu_capacity(cpu);
+		lo = min(lo, cap);
+		hi = max(hi, cap);
+	}
+	for_each_possible_cpu(cpu) {
+		cap = arch_scale_cpu_capacity(cpu);
+		/* 1: strictly between the slowest and the fastest; 2: the slowest, with a faster one */
+		if (which == 1 ? (cap > lo && cap < hi) : (cap == lo && lo < hi))
+			cpumask_set_cpu(cpu, mask);
+	}
+}
+
+/* move the calling kernel thread onto the reclaim CPUs within @allowed, if it is not there */
+void reclaim_cpus_follow(const struct cpumask *allowed)
+{
+	cpumask_var_t want;
+
+	if (!alloc_cpumask_var(&want, GFP_KERNEL))
+		return;
+	reclaim_cpus_mask(READ_ONCE(vm_reclaim_cpus), want);
+	cpumask_and(want, want, allowed);
+	/* (active: a CPU that is paused is online, but takes no task) */
+	if (!cpumask_intersects(want, cpu_active_mask))
+		cpumask_copy(want, allowed);
+	if (!cpumask_equal(current->cpus_ptr, want))
+		set_cpus_allowed_ptr(current, want);
+	free_cpumask_var(want);
+}
+
+/* vm.kswapd_mid turned off: back to the CPUs of its node that its cpuset allows */
+static void kswapd_unfollow(const struct cpumask *node)
+{
+	cpumask_var_t mask;
+
+	if (!alloc_cpumask_var(&mask, GFP_KERNEL))
+		return;
+	cpuset_cpus_allowed(current, mask);
+	if (!cpumask_and(mask, mask, node))
+		cpumask_copy(mask, node);
+	set_cpus_allowed_ptr(current, mask);
+	free_cpumask_var(mask);
+}
+
+/* each time kswapd is woken: onto the reclaim CPUs, or, switched off, back to its cpuset's */
+static void kswapd_place(pg_data_t *pgdat, bool *mid)
+{
+	const struct cpumask *node = cpumask_of_node(pgdat->node_id);
+
+	if (READ_ONCE(vm_kswapd_mid) && !cpumask_empty(node)) {
+		reclaim_cpus_follow(node);
+		*mid = true;
+	} else if (*mid) {
+		kswapd_unfollow(node);
+		*mid = false;
+	}
+}
+
+static const struct ctl_table kswapd_mid_sysctls[] = {
+	{
+		.procname	= "kswapd_mid",
+		.data		= &vm_kswapd_mid,
+		.maxlen		= sizeof(vm_kswapd_mid),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= SYSCTL_ZERO,
+		.extra2		= SYSCTL_ONE,
+	},
+	{
+		.procname	= "reclaim_cpus",
+		.data		= &vm_reclaim_cpus,
+		.maxlen		= sizeof(vm_reclaim_cpus),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= SYSCTL_ZERO,
+		.extra2		= SYSCTL_TWO,
+	},
+};
+
+static int __init kswapd_mid_sysctl_init(void)
+{
+	register_sysctl_init("vm", kswapd_mid_sysctls);
+	return 0;
+}
+late_initcall(kswapd_mid_sysctl_init);
+
+/*
  * The background pageout daemon, started as a kernel thread
  * from the init process.
  *
@@ -7698,6 +8217,7 @@ static int kswapd(void *p)
 	unsigned int highest_zoneidx = MAX_NR_ZONES - 1;
 	pg_data_t *pgdat = (pg_data_t *)p;
 	struct task_struct *tsk = current;
+	bool mid = false;	/* k618 port kswapd_mid */
 
 	/*
 	 * Tell the memory management that we're a "memory allocator",
@@ -7753,6 +8273,7 @@ kswapd_try_sleep:
 		 * but kcompactd is woken to compact for the original
 		 * request (alloc_order).
 		 */
+		kswapd_place(pgdat, &mid);	/* k618 port kswapd_mid */
 		trace_mm_vmscan_kswapd_wake(pgdat->node_id, highest_zoneidx,
 						alloc_order);
 		trace_android_rvh_vmscan_kswapd_wake(pgdat->node_id, highest_zoneidx,
@@ -7908,6 +8429,22 @@ void __meminit kswapd_stop(int nid)
 }
 
 static const struct ctl_table vmscan_sysctl_table[] = {
+	{	/* k618 port throttle_exempt */
+		.procname	= "throttle_exempt",
+		.data		= &vm_throttle_exempt,
+		.maxlen		= sizeof(vm_throttle_exempt),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= SYSCTL_ZERO,
+		.extra2		= SYSCTL_ONE,
+	},
+	{
+		.procname	= "throttle_exempt_count",
+		.data		= &vm_throttle_exempt_count,
+		.maxlen		= sizeof(vm_throttle_exempt_count),
+		.mode		= 0444,
+		.proc_handler	= proc_doulongvec_minmax,
+	},
 	{
 		.procname	= "swappiness",
 		.data		= &vm_swappiness,

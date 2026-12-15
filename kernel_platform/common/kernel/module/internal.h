@@ -56,16 +56,8 @@ extern const struct kernel_symbol __stop___ksymtab[];
 extern const u32 __start___kcrctab[];
 extern const u8 __start___kflagstab[];
 #ifdef CONFIG_MODULE_SIG_PROTECT
-struct protected_export {
-#ifdef CONFIG_HAVE_ARCH_PREL32_RELOCATIONS
-	int name_offset;
-#else
-	const char *name;
-#endif
-};
-
-extern const struct protected_export __start___kexporttab[];
-extern const struct protected_export __stop___kexporttab[];
+extern const char *__start___kexporttab[];
+extern const char *__stop___kexporttab[];
 #endif
 
 #define KMOD_PATH_LEN 256

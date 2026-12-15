@@ -196,6 +196,9 @@ static inline void swap_read_unplug(struct swap_iocb *plug)
 void swap_write_unplug(struct swap_iocb *sio);
 int swap_writeout(struct folio *folio, struct swap_iocb **swap_plug);
 void __swap_writepage(struct folio *folio, struct swap_iocb **swap_plug);
+/* k618 port kcompressd: mm/page_io.c, and its second pass in mm/vmscan.c */
+extern int vm_kcompressd;
+extern unsigned long kcompressd_freed;
 
 /* linux/mm/swap_state.c */
 extern struct address_space swap_space __read_mostly;

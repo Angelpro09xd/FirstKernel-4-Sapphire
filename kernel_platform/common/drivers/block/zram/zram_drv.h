@@ -144,6 +144,8 @@ struct zram {
 	u64 disksize;	/* bytes */
 	const char *comp_algs[ZRAM_MAX_COMPS];
 	s8 num_active_comps;
+	/* Compatibility value exposed via /sys/block/zramX/max_comp_streams */
+	u32 max_comp_streams;
 	/*
 	 * zram is claimed so open request will be failed
 	 */

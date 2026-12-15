@@ -13,7 +13,6 @@
 #include <linux/pm_wakeirq.h>
 #include <linux/rculist.h>
 #include <trace/events/rpm.h>
-#include <trace/hooks/dtask.h>
 
 #include "../base.h"
 #include "power.h"
@@ -670,9 +669,7 @@ static int rpm_suspend(struct device *dev, int rpmflags)
 
 			spin_unlock_irq(&dev->power.lock);
 
-			trace_android_vh_rpm_suspend_wait_start(dev);
 			schedule();
-			trace_android_vh_rpm_suspend_wait_finish(dev);
 
 			spin_lock_irq(&dev->power.lock);
 		}
@@ -869,9 +866,7 @@ static int rpm_resume(struct device *dev, int rpmflags)
 
 			spin_unlock_irq(&dev->power.lock);
 
-			trace_android_vh_rpm_resume_wait_start(dev);
 			schedule();
-			trace_android_vh_rpm_resume_wait_finish(dev);
 
 			spin_lock_irq(&dev->power.lock);
 		}

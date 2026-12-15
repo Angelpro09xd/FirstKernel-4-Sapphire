@@ -210,6 +210,30 @@ config CPU_FREQ_GOV_SCHEDUTIL
 
 	  If in doubt, say N.
 
+config CPU_FREQ_GOV_SUGOV_EXT
+	bool "'schedutilmium' cpufreq policy governor"
+	depends on CPU_FREQ_GOV_SCHEDUTIL && ANDROID_VENDOR_HOOKS
+	select CPU_FREQ_GOV_ATTR_SET
+	select IRQ_WORK
+	default y
+	help
+	  A governor on schedutil's skeleton: separate rate limits for going
+	  up and down, the lower table step for a request just above it, the
+	  CPU's busy time in place of the scheduler's utilisation, floors and
+	  a ceiling that follows the load. "walt" written to scaling_governor
+	  selects it (cpufreq.walt_governor= names another); EAS takes it as
+	  it takes schedutil. See kernel-6.18/k618_sched.py.
+
+config CPUFREQ_TESTBENCH
+	bool "A cpufreq driver without hardware, to try governors on"
+	depends on CPU_FREQ && SMP && GENERIC_ARCH_TOPOLOGY
+	default y
+	help
+	  Registers a cpufreq driver that changes nothing but its own record of
+	  what it was told, and only when the kernel is booted with
+	  cpufreq_testbench.enable=1. For testing governors on a machine
+	  without frequency scaling (QEMU).
+
 comment "CPU frequency scaling drivers"
 
 config CPUFREQ_DT

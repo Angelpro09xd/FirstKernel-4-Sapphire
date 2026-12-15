@@ -114,4 +114,5 @@ extern void dump_tasks(struct oom_control *oc);
 extern struct task_struct *find_lock_task_mm(struct task_struct *p);
 
 void add_to_oom_reaper(struct task_struct *p);
+extern int sysctl_reap_killed_mb;	/* k618 port kill_reap */
 #endif /* _INCLUDE_LINUX_OOM_H */

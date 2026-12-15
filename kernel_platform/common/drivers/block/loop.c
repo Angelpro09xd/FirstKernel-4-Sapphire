@@ -134,6 +134,12 @@ static void loop_global_unlock(struct loop_device *lo, bool global)
 }
 
 static int max_part;
+/*
+ * k618 port loop_wq_highpri: a loop device's workers run at nice -20, as its
+ * thread did before 5.13 made it a workqueue. Read when a device is set up; one
+ * that exists is changed through /sys/devices/virtual/workqueue/loopN/nice.
+ */
+static bool loop_hipri_wq = true;
 static int part_shift;
 
 static loff_t lo_calculate_size(struct loop_device *lo, struct file *file)
@@ -1035,7 +1041,8 @@ static int loop_configure(struct loop_device *lo, blk_mode_t mode,
 
 	if (!lo->workqueue) {
 		lo->workqueue = alloc_workqueue("loop%d",
-						WQ_UNBOUND | WQ_FREEZABLE,
+						WQ_UNBOUND | WQ_FREEZABLE | WQ_SYSFS |
+						(READ_ONCE(loop_hipri_wq) ? WQ_HIGHPRI : 0),
 						0, lo->lo_number);
 		if (!lo->workqueue) {
 			error = -ENOMEM;
@@ -1816,6 +1823,8 @@ MODULE_PARM_DESC(max_loop, "Initial number of loop devices");
 
 module_param(max_part, int, 0444);
 MODULE_PARM_DESC(max_part, "Maximum number of partitions per loop device");
+module_param_named(hipri_wq, loop_hipri_wq, bool, 0644);
+MODULE_PARM_DESC(hipri_wq, "Loop devices set up from now on get workers at nice -20");
 
 static int hw_queue_depth = LOOP_DEFAULT_HW_Q_DEPTH;
 

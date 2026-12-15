@@ -142,19 +142,32 @@ static int binder_set_stop_on_user_error(const char *val,
 module_param_call(stop_on_user_error, binder_set_stop_on_user_error,
 	param_get_int, &binder_stop_on_user_error, 0644);
 
-static __printf(2, 3) void binder_debug(int mask, const char *format, ...)
+/*
+ * k618 port binder_debug_off: the messages of the classes that are off unless debug_mask asks for
+ * them are compiled out -- each was a variadic call, a load of the mask and a test where it stood,
+ * at every lock and unlock, all along a transaction. What debug_mask has on as shipped is as it
+ * was; another class's bit in it prints nothing.
+ */
+#define BINDER_DEBUG_BUILT_IN \
+	(BINDER_DEBUG_USER_ERROR | BINDER_DEBUG_FAILED_TRANSACTION | BINDER_DEBUG_DEAD_TRANSACTION)
+
+static __printf(1, 2) void __binder_debug(const char *format, ...)
 {
 	struct va_format vaf;
 	va_list args;
 
-	if (binder_debug_mask & mask) {
-		va_start(args, format);
-		vaf.va = &args;
-		vaf.fmt = format;
-		pr_info_ratelimited("%pV", &vaf);
-		va_end(args);
-	}
+	va_start(args, format);
+	vaf.va = &args;
+	vaf.fmt = format;
+	pr_info_ratelimited("%pV", &vaf);
+	va_end(args);
 }
+
+#define binder_debug(mask, x...) \
+	do { \
+		if ((((mask) & BINDER_DEBUG_BUILT_IN) != 0) && (binder_debug_mask & (mask))) \
+			__binder_debug(x); \
+	} while (0)
 
 #define binder_txn_error(x...) \
 	binder_debug(BINDER_DEBUG_FAILED_TRANSACTION, x)

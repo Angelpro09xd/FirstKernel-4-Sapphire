@@ -7,6 +7,9 @@
 #include "compress.h"
 #include <linux/psi.h>
 #include <linux/cpuhotplug.h>
+#include <linux/cpu.h>
+#include <linux/moduleparam.h>
+#include <uapi/linux/sched/types.h>
 #include <trace/events/erofs.h>
 #include <trace/hooks/fs.h>
 
@@ -300,6 +303,57 @@ static struct workqueue_struct *z_erofs_workqueue __read_mostly;
 
 #ifdef CONFIG_EROFS_FS_PCPU_KTHREAD
 static struct kthread_worker __rcu **z_erofs_pcpu_workers;
+
+/*
+ * k618 port erofs_worker_prio: the SCHED_FIFO priority of the per-CPU
+ * decompression threads (6.18 has 1, sched_set_fifo_low(): behind every other
+ * real-time thread). Writing it changes the threads that exist.
+ */
+static unsigned int z_erofs_worker_prio = 3;
+
+static void z_erofs_worker_set_prio(struct task_struct *task)
+{
+	struct sched_param sp = {
+		.sched_priority = READ_ONCE(z_erofs_worker_prio),
+	};
+
+	WARN_ON_ONCE(sched_setscheduler_nocheck(task, SCHED_FIFO, &sp) != 0);
+}
+
+static int z_erofs_worker_prio_set(const char *val,
+				   const struct kernel_param *kp)
+{
+	unsigned int prio, cpu;
+	int err = kstrtouint(val, 0, &prio);
+
+	if (err)
+		return err;
+	if (prio < 1 || prio > MAX_RT_PRIO - 1)
+		return -EINVAL;
+	if (!z_erofs_pcpu_workers) {	/* on the command line: no threads yet */
+		z_erofs_worker_prio = prio;
+		return 0;
+	}
+	/* the threads come and go with their CPUs: keep the callbacks out */
+	cpus_read_lock();
+	WRITE_ONCE(z_erofs_worker_prio, prio);
+	for_each_possible_cpu(cpu) {
+		struct kthread_worker *worker = rcu_dereference_protected(
+					z_erofs_pcpu_workers[cpu], 1);
+
+		if (worker)
+			z_erofs_worker_set_prio(worker->task);
+	}
+	cpus_read_unlock();
+	return 0;
+}
+
+static const struct kernel_param_ops z_erofs_worker_prio_ops = {
+	.set = z_erofs_worker_prio_set,
+	.get = param_get_uint,
+};
+module_param_cb(worker_prio, &z_erofs_worker_prio_ops, &z_erofs_worker_prio,
+		0644);
 static atomic_t erofs_percpu_workers_initialized = ATOMIC_INIT(0);
 
 static void erofs_destroy_percpu_workers(void)
@@ -315,6 +369,7 @@ static void erofs_destroy_percpu_workers(void)
 			kthread_destroy_worker(worker);
 	}
 	kfree(z_erofs_pcpu_workers);
+	z_erofs_pcpu_workers = NULL;	/* k618 port erofs_worker_prio */
 }
 
 static struct kthread_worker *erofs_init_percpu_worker(int cpu)
@@ -325,7 +380,7 @@ static struct kthread_worker *erofs_init_percpu_worker(int cpu)
 	if (IS_ERR(worker))
 		return worker;
 	if (IS_ENABLED(CONFIG_EROFS_FS_PCPU_KTHREAD_HIPRI))
-		sched_set_fifo_low(worker->task);
+		z_erofs_worker_set_prio(worker->task);	/* k618 port erofs_worker_prio */
 	return worker;
 }
 

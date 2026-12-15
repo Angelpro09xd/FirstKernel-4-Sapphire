@@ -16,6 +16,7 @@
 #include <linux/jiffies.h>
 #include <linux/vmalloc.h>
 #include <linux/shrinker.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/rbtree.h>
 #include <linux/stacktrace.h>
@@ -2473,12 +2474,40 @@ static unsigned long dm_bufio_shrink_scan(struct shrinker *shrink, struct shrink
 	return sc->nr_to_scan;
 }
 
+/*
+ * k618_bufio_budget: retain metadata during light reclaim only within a budget.
+ * OnePlus's low-memory policy is adapted to the current shrink-count interface.
+ * Low memory, a large cache, or an explicit disable restores ordinary reclaim.
+ */
+static bool dm_bufio_retain_when_free = true;
+module_param_named(retain_when_free, dm_bufio_retain_when_free, bool, 0644);
+MODULE_PARM_DESC(retain_when_free, "Retain metadata within a free-memory budget");
+
+static bool dm_bufio_within_retention_budget(void)
+{
+	long available;
+	unsigned long allocated, budget, total;
+
+	if (!READ_ONCE(dm_bufio_retain_when_free))
+		return false;
+	available = si_mem_available();
+	total = totalram_pages();
+	if (available <= 0 || (unsigned long)available <= total / 10)
+		return false;
+	allocated = READ_ONCE(dm_bufio_current_allocated) >> PAGE_SHIFT;
+	budget = min(total / 50, (unsigned long)available / 4);
+	return allocated <= budget;
+}
+
 static unsigned long dm_bufio_shrink_count(struct shrinker *shrink, struct shrink_control *sc)
 {
 	struct dm_bufio_client *c = shrink->private_data;
 	unsigned long count = cache_total(&c->cache);
 	unsigned long retain_target = get_retain_buffers(c);
 	unsigned long queued_for_cleanup = atomic_long_read(&c->need_shrink);
+
+	if (dm_bufio_within_retention_budget())
+		return 0;
 
 	if (unlikely(count < retain_target))
 		count = 0;

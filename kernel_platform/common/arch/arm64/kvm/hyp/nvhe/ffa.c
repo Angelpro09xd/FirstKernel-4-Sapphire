@@ -1122,13 +1122,18 @@ static int __do_ffa_mem_xfer(const u64 func_id,
 					     temp_reg, ffa_desc_buf.len - offset,
 					     transfer);
 		if (!ret) {
-			/* Size the transfer to the ranges painted with PAs */
-			nr_ranges = reg->addr_range_cnt = temp_reg->addr_range_cnt;
-			fraglen = len = checked_offset +
-				nr_ranges * sizeof(struct ffa_mem_region_addr_range);
+			/* Re-adjust the size of the transfer after painting with PAs */
+			if (temp_reg->addr_range_cnt > reg->addr_range_cnt) {
+				u32 extra_sz = (temp_reg->addr_range_cnt - reg->addr_range_cnt) *
+					sizeof(struct ffa_mem_region_addr_range);
+				fraglen += extra_sz;
+				len += extra_sz;
+
+				nr_ranges = reg->addr_range_cnt = temp_reg->addr_range_cnt;
+			}
 
 			memcpy(reg->constituents, temp_reg->constituents,
-			       nr_ranges * sizeof(struct ffa_mem_region_addr_range));
+			       temp_reg->addr_range_cnt * sizeof(struct ffa_mem_region_addr_range));
 		}
 	} else
 		ret = ffa_host_share_ranges(reg->constituents, nr_ranges, is_lend);
@@ -2115,23 +2120,25 @@ int kvm_dying_guest_reclaim_ffa_resources(struct pkvm_hyp_vm *vm)
 		return 0;
 
 	hyp_spin_lock(&kvm_ffa_hyp_lock);
-	/* Transfers can outlive the mailbox: reclaim them first. */
-	if (!list_empty(&ffa_buf->xfer_list)) {
-		transfer = list_first_entry(&ffa_buf->xfer_list, typeof(*transfer), node);
-		kvm_guest_try_reclaim_transfer(transfer, vm);
-		ret = -EAGAIN;
+	if (!ffa_buf->tx && !ffa_buf->rx)
+		goto unlock;
+
+	if (list_empty(&ffa_buf->xfer_list)) {
+		/* XXX - needs an explicit rxtx unmap call ? */
+		if (ffa_buf->tx) {
+			WARN_ON(__pkvm_guest_unshare_hyp_page(vm, ffa_buf->tx_ipa));
+			ffa_buf->tx = NULL;
+		}
+		if (ffa_buf->rx) {
+			WARN_ON(__pkvm_guest_unshare_hyp_page(vm, ffa_buf->rx_ipa));
+			ffa_buf->rx = NULL;
+		}
 		goto unlock;
 	}
 
-	/* XXX - needs an explicit rxtx unmap call ? */
-	if (ffa_buf->tx) {
-		WARN_ON(__pkvm_guest_unshare_hyp_page(vm, ffa_buf->tx_ipa));
-		ffa_buf->tx = NULL;
-	}
-	if (ffa_buf->rx) {
-		WARN_ON(__pkvm_guest_unshare_hyp_page(vm, ffa_buf->rx_ipa));
-		ffa_buf->rx = NULL;
-	}
+	transfer = list_first_entry(&ffa_buf->xfer_list, typeof(*transfer), node);
+	kvm_guest_try_reclaim_transfer(transfer, vm);
+	ret = -EAGAIN;
 
 unlock:
 	hyp_spin_unlock(&kvm_ffa_hyp_lock);

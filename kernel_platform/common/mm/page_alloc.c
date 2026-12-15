@@ -3620,6 +3620,11 @@ struct page *___rmqueue_pcplist(struct zone *zone, unsigned int order,
 			int batch = nr_pcp_alloc(pcp, zone, order);
 			int alloced;
 
+			trace_android_vh_rmqueue_bulk_bypass(order, pcp, migratetype, list);
+			if (!list_empty(list))
+				goto get_list;
+
+			trace_android_vh_rmqueue_pcplist_override_batch(&batch);
 			/*
 			 * Don't refill the list for a higher order atomic
 			 * allocation under memory pressure, as this would
@@ -3633,12 +3638,6 @@ struct page *___rmqueue_pcplist(struct zone *zone, unsigned int order,
 			 */
 			if (alloc_flags & ALLOC_HIGHATOMIC)
 				return NULL;
-
-			trace_android_vh_rmqueue_bulk_bypass(order, pcp, migratetype, list);
-			if (!list_empty(list))
-				goto get_list;
-
-			trace_android_vh_rmqueue_pcplist_override_batch(&batch);
 
 			alloced = rmqueue_bulk(zone, order,
 					batch, list,

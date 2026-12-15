@@ -25,6 +25,10 @@
 
 #define QRTR_PORT_CTRL_LEGACY 0xffff
 
+static bool kernel_ns = true;
+module_param(kernel_ns, bool, 0444);
+MODULE_PARM_DESC(kernel_ns, "Run built-in kernel QRTR nameserver");
+
 /**
  * struct qrtr_hdr_v1 - (I|R)PCrouter packet header version 1
  * @version: protocol version
@@ -733,7 +737,9 @@ static int qrtr_port_assign(struct qrtr_sock *ipc, int *port)
 	if (!*port) {
 		rc = xa_alloc(&qrtr_ports, port, ipc, QRTR_EPH_PORT_RANGE,
 				GFP_KERNEL);
-	} else if (*port < QRTR_MIN_EPH_SOCKET && !capable(CAP_NET_ADMIN)) {
+	} else if (*port < QRTR_MIN_EPH_SOCKET &&
+		   !(capable(CAP_NET_ADMIN) ||
+		     (*port == QRTR_PORT_CTRL && capable(CAP_NET_BIND_SERVICE)))) {
 		rc = -EACCES;
 	} else if (*port == QRTR_PORT_CTRL) {
 		rc = xa_insert(&qrtr_ports, 0, ipc, GFP_KERNEL);
@@ -1306,9 +1312,11 @@ static int __init qrtr_proto_init(void)
 	if (rc)
 		goto err_proto;
 
-	rc = qrtr_ns_init();
-	if (rc)
-		goto err_sock;
+	if (kernel_ns) {
+		rc = qrtr_ns_init();
+		if (rc)
+			goto err_sock;
+	}
 
 	return 0;
 
@@ -1322,7 +1330,8 @@ postcore_initcall(qrtr_proto_init);
 
 static void __exit qrtr_proto_fini(void)
 {
-	qrtr_ns_remove();
+	if (kernel_ns)
+		qrtr_ns_remove();
 	sock_unregister(qrtr_family.family);
 	proto_unregister(&qrtr_proto);
 }

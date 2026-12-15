@@ -21,6 +21,8 @@
 #include <linux/slab.h>
 #include <linux/firmware/qcom/qcom_scm.h>
 #include <uapi/misc/fastrpc.h>
+#include <linux/delay.h>
+#include <linux/wait.h>
 #include <linux/of_reserved_mem.h>
 
 #define ADSP_DOMAIN_ID (0)
@@ -2233,6 +2235,7 @@ static void fastrpc_cb_remove(struct platform_device *pdev)
 
 static const struct of_device_id fastrpc_match_table[] = {
 	{ .compatible = "qcom,fastrpc-compute-cb", },
+	{ .compatible = "qcom,msm-fastrpc-compute-cb", },
 	{}
 };
 
@@ -2339,11 +2342,15 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
 	const char *domain;
 	bool secure_dsp;
 	unsigned int vmids[FASTRPC_MAX_VMIDS];
+	struct device_node *np;
 
-	err = of_property_read_string(rdev->of_node, "label", &domain);
+	np = rdev->of_node ? rdev->of_node : (rdev->parent ? rdev->parent->of_node : NULL);
+
+	err = np ? of_property_read_string(np, "label", &domain) : -EINVAL;
 	if (err) {
-		dev_info(rdev, "FastRPC Domain not specified in DT\n");
-		return err;
+		dev_info(rdev, "FastRPC DT label absent, defaulting to adsp domain\n");
+		domain = "adsp";
+		err = 0;
 	}
 
 	domain_id = fastrpc_get_domain_id(domain);
@@ -2539,14 +2546,24 @@ static int fastrpc_rpmsg_callback(struct rpmsg_device *rpdev, void *data,
 
 static const struct of_device_id fastrpc_rpmsg_of_match[] = {
 	{ .compatible = "qcom,fastrpc" },
+	{ .compatible = "qcom,msm-fastrpc-rpmsg" },
+	{ .compatible = "qcom,msm_fastrpc_rpmsg" },
 	{ },
 };
 MODULE_DEVICE_TABLE(of, fastrpc_rpmsg_of_match);
+
+static const struct rpmsg_device_id fastrpc_rpmsg_id_table[] = {
+	{ "fastrpcglink-apps-dsp" },
+	{ "fastrpcglink-apps-ce" },
+	{ },
+};
+MODULE_DEVICE_TABLE(rpmsg, fastrpc_rpmsg_id_table);
 
 static struct rpmsg_driver fastrpc_driver = {
 	.probe = fastrpc_rpmsg_probe,
 	.remove = fastrpc_rpmsg_remove,
 	.callback = fastrpc_rpmsg_callback,
+	.id_table = fastrpc_rpmsg_id_table,
 	.drv = {
 		.name = "qcom,fastrpc",
 		.of_match_table = fastrpc_rpmsg_of_match,

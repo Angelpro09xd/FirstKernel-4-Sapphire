@@ -8,6 +8,7 @@
 #include <uapi/linux/sched/types.h>
 #include <trace/hooks/sched.h>
 #include "sched.h"
+#include "sugov_ext.h"	/* k618: schedutilmium (kernel-6.18/k618_sched.py) */
 
 #define IOWAIT_BOOST_MIN	(SCHED_CAPACITY_SCALE / 8)
 
@@ -973,7 +974,8 @@ struct cpufreq_governor *cpufreq_default_governor(void)
 
 bool sugov_is_governor(struct cpufreq_policy *policy)
 {
-	return policy->governor == &schedutil_gov;
+	/* k618: schedutilmium, on this governor's skeleton, is as good for EAS (kernel-6.18/k618_sched.py) */
+	return policy->governor == &schedutil_gov || sugov_ext_is_governor(policy);
 }
 
 cpufreq_governor_init(schedutil_gov);

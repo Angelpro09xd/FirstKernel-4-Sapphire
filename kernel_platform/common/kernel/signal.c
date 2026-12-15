@@ -1470,6 +1470,24 @@ void lockdep_assert_task_sighand_held(struct task_struct *task)
 }
 #endif
 
+/* k618 port kill_reap: see vm.reap_killed_mb in mm/oom_kill.c */
+static bool reap_killed_process(struct task_struct *p)
+{
+	int mb = READ_ONCE(sysctl_reap_killed_mb);
+	unsigned long pages = 0;
+	struct task_struct *t;
+
+	if (mb <= 0 || same_thread_group(current, p))
+		return false;
+	t = find_lock_task_mm(p);
+	if (t) {
+		pages = get_mm_counter(t->mm, MM_ANONPAGES) +
+			get_mm_counter(t->mm, MM_SWAPENTS);
+		task_unlock(t);
+	}
+	return pages > ((unsigned long)mb << (20 - PAGE_SHIFT));
+}
+
 /*
  * send signal info to all the members of a thread group or to the
  * individual thread if type == PIDTYPE_PID.
@@ -1489,6 +1507,8 @@ int group_send_sig_info(int sig, struct kernel_siginfo *info,
 			bool reap = false;
 
 			trace_android_vh_killed_process(current, p, &reap);
+			if (!reap)	/* k618 port kill_reap */
+				reap = reap_killed_process(p);
 			if (reap)
 				add_to_oom_reaper(p);
 		}
