@@ -5816,8 +5816,15 @@ static int msm_geni_serial_probe(struct platform_device *pdev)
 		}
 	}
 
-	/* Ignore dependencies on children by runtime PM framework */
-	if (of_property_read_bool(pdev->dev.of_node, "qcom,suspend-ignore-children"))
+	/*
+	 * Ignore dependencies on children by runtime PM framework.
+	 * sapphire: the 5.15 DT predates the serial_port child the 6.x serial
+	 * core adds (500ms autosuspend). Without this, every close of the BT
+	 * HS-UART spins ~500ms on -EBUSY in shutdown() and the BT HAL misses
+	 * its SoC init deadline, so default it on for non-console ports.
+	 */
+	if (!is_console ||
+	    of_property_read_bool(pdev->dev.of_node, "qcom,suspend-ignore-children"))
 		pm_suspend_ignore_children(uport->dev, true);
 
 	if (is_console)
