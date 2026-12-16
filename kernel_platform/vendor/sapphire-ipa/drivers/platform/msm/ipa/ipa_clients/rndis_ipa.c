@@ -640,8 +640,10 @@ int rndis_ipa_init(struct ipa_usb_init_params *params)
 
 	rndis_ipa_debugfs_init(rndis_ipa_ctx);
 
-	result = rndis_ipa_set_device_ethernet_addr
-		(net->dev_addr, rndis_ipa_ctx->device_ethaddr);
+	/* 6.18: net->dev_addr is const, set it through eth_hw_addr_set() */
+	result = is_valid_ether_addr(rndis_ipa_ctx->device_ethaddr) ? 0 : -EINVAL;
+	if (!result)
+		eth_hw_addr_set(net, rndis_ipa_ctx->device_ethaddr);
 	if (result) {
 		RNDIS_IPA_ERROR("set device MAC failed\n");
 		goto fail_set_device_ethernet;
@@ -708,7 +710,7 @@ int rndis_ipa_init(struct ipa_usb_init_params *params)
 		rndis_ipa_ctx->netif_rx_function = netif_receive_skb;
 		RNDIS_IPA_DEBUG("LAN RX NAPI enabled = True");
 	} else {
-		rndis_ipa_ctx->netif_rx_function = netif_rx_ni;
+		rndis_ipa_ctx->netif_rx_function = netif_rx;
 		RNDIS_IPA_DEBUG("LAN RX NAPI enabled = False");
 	}
 
@@ -880,7 +882,7 @@ int rndis_ipa_pipe_connect_notify(
 	memset(&msg_meta, 0, sizeof(struct ipa_msg_meta));
 	msg_meta.msg_type = ECM_CONNECT;
 	msg_meta.msg_len = sizeof(struct ipa_ecm_msg);
-	strlcpy(rndis_msg->name, rndis_ipa_ctx->net->name,
+	strscpy(rndis_msg->name, rndis_ipa_ctx->net->name,
 		IPA_RESOURCE_NAME_MAX);
 	rndis_msg->ifindex = rndis_ipa_ctx->net->ifindex;
 
@@ -1400,7 +1402,7 @@ int rndis_ipa_pipe_disconnect_notify(void *private)
 	memset(&msg_meta, 0, sizeof(struct ipa_msg_meta));
 	msg_meta.msg_type = ECM_DISCONNECT;
 	msg_meta.msg_len = sizeof(struct ipa_ecm_msg);
-	strlcpy(rndis_msg->name, rndis_ipa_ctx->net->name,
+	strscpy(rndis_msg->name, rndis_ipa_ctx->net->name,
 		IPA_RESOURCE_NAME_MAX);
 	rndis_msg->ifindex = rndis_ipa_ctx->net->ifindex;
 
@@ -1657,7 +1659,7 @@ static void rndis_ipa_prepare_header_insertion(
 
 	add_hdr->hdr_len = sizeof(rndis_template_hdr);
 	add_hdr->is_partial = false;
-	strlcpy(add_hdr->name, hdr_name, IPA_RESOURCE_NAME_MAX);
+	strscpy(add_hdr->name, hdr_name, IPA_RESOURCE_NAME_MAX);
 
 	memcpy(add_hdr->hdr, &rndis_template_hdr, sizeof(rndis_template_hdr));
 	add_hdr->is_eth2_ofst_valid = true;
@@ -1707,7 +1709,7 @@ static int rndis_ipa_hdrs_hpc_cfg(struct rndis_ipa_dev *rndis_ipa_ctx)
 		goto fail_mem;
 	}
 	rndis_hdr = &hdrs->hdr[0];
-	strlcpy(rndis_hdr->name, RNDIS_HDR_NAME, sizeof(rndis_hdr->name));
+	strscpy(rndis_hdr->name, RNDIS_HDR_NAME, sizeof(rndis_hdr->name));
 	memcpy(rndis_hdr->hdr, &rndis_template_hdr, sizeof(rndis_template_hdr));
 	rndis_hdr->hdr_len = sizeof(rndis_template_hdr);
 	rndis_hdr->hdr_hdl = -1;
@@ -1730,7 +1732,7 @@ static int rndis_ipa_hdrs_hpc_cfg(struct rndis_ipa_dev *rndis_ipa_ctx)
 
 	rndis_ipa_ctx->rndis_hdr_hdl = rndis_hdr->hdr_hdl;
 	lookup.ep = IPA_TO_USB_CLIENT;
-	strlcpy(lookup.name, RNDIS_HDR_NAME, sizeof(lookup.name));
+	strscpy(lookup.name, RNDIS_HDR_NAME, sizeof(lookup.name));
 	if (ipa_set_pkt_init_ex_hdr_ofst(&lookup, true))
 		goto fail_add_hdr;
 

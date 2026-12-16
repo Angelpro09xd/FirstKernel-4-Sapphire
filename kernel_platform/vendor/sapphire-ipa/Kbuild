@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Sapphire (khaje, IPA v4.x) data IPA for 6.18, from the sapphire dataipa
+# techpack and msm-kernel ipa_fmwk. Mirrors config/dataipa_GKI_ipav4.conf.
+export CONFIG_GSI=m
+export CONFIG_IPA3=m
+export CONFIG_IPA_CLIENTS_MANAGER=m
+export CONFIG_IPA_WDI_UNIFIED_API=y
+export CONFIG_RMNET_IPA3=y
+export CONFIG_RNDIS_IPA=m
+
+IPATOP := $(IPA_ROOT)
+DIPA := $(IPATOP)/drivers/platform/msm
+subdir-ccflags-y += -I$(IPATOP)/include -I$(IPATOP)/include/uapi -I$(IPATOP)/include/uapi/linux \
+	-I$(DIPA)/gsi -I$(DIPA)/gsi/gsihal -I$(DIPA)/ipa -I$(DIPA)/ipa/ipa_v3 \
+	-I$(DIPA)/ipa/ipa_v3/ipahal -I$(DIPA)/ipa/ipa_clients \
+	-include $(IPATOP)/config/dataipa_vendor_ipav4.h \
+	-DCONFIG_IPA3_MODULE=1 -DCONFIG_GSI_MODULE=1 -DCONFIG_IPA_CLIENTS_MANAGER_MODULE=1 \
+	-DCONFIG_RNDIS_IPA_MODULE=1 -DCONFIG_QCOM_MDT_LOADER_MODULE=1 -DCONFIG_QCOM_Q6V5_PAS_MODULE=1 \
+	-DCONFIG_IPC_LOGGING_MODULE=1 -D__NO_FORTIFY -Wno-error -Wno-strict-prototypes -Wno-missing-prototypes -Wno-missing-declarations
+
+obj-m += ipa_fmwk/ drivers/platform/msm/gsi/ drivers/platform/msm/ipa/

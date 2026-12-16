@@ -3647,7 +3647,7 @@ static ssize_t ipa3_write_tsp(struct file *file, const char __user *buf,
 	if (!token)
 		return -EINVAL;
 
-	strlcpy(option, token, IPA_TSP_OPTION_LEN);
+	strscpy(option, token, IPA_TSP_OPTION_LEN);
 	if (strnstr(option, "ingress", IPA_TSP_OPTION_LEN)) {
 		ret = ipa3_tsp_ingress_config_commit(sptr);
 		if (ret) {
