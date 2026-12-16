@@ -77,9 +77,15 @@ static const char *const aw87xxx_spin_switch[] = {"spin_0", "spin_90",
 
 
 #ifdef AW_KERNEL_VER_OVER_4_19_1
+/* 6.18: snd_soc_unregister_component() is a macro, wrap it */
+static void aw87xxx_unregister_component(struct device *dev)
+{
+	snd_soc_unregister_component_by_driver(dev, NULL);
+}
+
 static struct aw_componet_codec_ops aw_componet_codec_ops = {
 	.add_codec_controls = snd_soc_add_component_controls,
-	.unregister_codec = snd_soc_unregister_component,
+	.unregister_codec = aw87xxx_unregister_component,
 };
 #else
 static struct aw_componet_codec_ops aw_componet_codec_ops = {
@@ -513,12 +519,12 @@ static int aw87xxx_profile_switch_info(struct snd_kcontrol *kcontrol,
 	profile_name = aw87xxx_acf_get_prof_name_form_index(aw87xxx->dev,
 		&aw87xxx->acf_info, count);
 	if (profile_name == NULL) {
-		strlcpy(uinfo->value.enumerated.name, "NULL",
+		strscpy(uinfo->value.enumerated.name, "NULL",
 			strlen("NULL") + 1);
 		return 0;
 	}
 
-	strlcpy(name, profile_name, sizeof(uinfo->value.enumerated.name));
+	strscpy(name, profile_name, sizeof(uinfo->value.enumerated.name));
 
 	return 0;
 }
@@ -637,7 +643,7 @@ static int aw87xxx_monitor_switch_info(struct snd_kcontrol *kcontrol,
 	if (uinfo->value.enumerated.item >= count)
 		uinfo->value.enumerated.item = count - 1;
 
-	strlcpy(uinfo->value.enumerated.name,
+	strscpy(uinfo->value.enumerated.name,
 		aw87xxx_monitor_switch[uinfo->value.enumerated.item],
 		strlen(aw87xxx_monitor_switch[uinfo->value.enumerated.item]) + 1);
 
@@ -685,7 +691,7 @@ static int aw87xxx_spin_switch_info(struct snd_kcontrol *kcontrol,
 	if (uinfo->value.enumerated.item >= count)
 		uinfo->value.enumerated.item = count - 1;
 
-	strlcpy(uinfo->value.enumerated.name,
+	strscpy(uinfo->value.enumerated.name,
 		aw87xxx_spin_switch[uinfo->value.enumerated.item],
 		strlen(aw87xxx_spin_switch[uinfo->value.enumerated.item]) + 1);
 
@@ -1733,14 +1739,24 @@ static const struct of_device_id extpa_of_match[] = {
 	{},
 };
 
+static void aw87xxx_i2c_remove__void(struct i2c_client *p)
+{
+	aw87xxx_i2c_remove(p);
+}
+
+static int aw87xxx_i2c_probe__p1(struct i2c_client *c)
+{
+	return aw87xxx_i2c_probe(c, i2c_client_get_device_id(c));
+}
+
 static struct i2c_driver aw87xxx_i2c_driver = {
 	.driver = {
 		.owner = THIS_MODULE,
 		.name = AW87XXX_I2C_NAME,
 		.of_match_table = extpa_of_match,
 		},
-	.probe = aw87xxx_i2c_probe,
-	.remove = aw87xxx_i2c_remove,
+	.probe = aw87xxx_i2c_probe__p1,
+	.remove = aw87xxx_i2c_remove__void,
 	.shutdown = aw87xxx_i2c_shutdown,
 	.id_table = aw87xxx_i2c_id,
 };

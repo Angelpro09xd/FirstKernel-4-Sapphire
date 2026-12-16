@@ -63,6 +63,16 @@
 #include "../oplus/qcom/oplus_speaker_manager/oplus_speaker_manager.h"
 #endif /*CONFIG_SND_SOC_OPLUS_PA_MANAGER*/
 #define DRV_NAME "bengal-asoc-snd"
+
+#ifdef CONFIG_SND_SOC_AW87XXX
+extern int aw87xxx_add_codec_controls(void *codec);
+#endif
+#if defined(CONFIG_SND_SOC_FS1815)
+extern int fsm_add_codec_controls(struct snd_soc_component *codec);
+#endif
+#if defined(CONFIG_SND_SOC_LCT_AUDIO_INFO)
+extern int lct_audio_info_create_sysfs(void);
+#endif
 #define __CHIPSET__ "BENGAL "
 #define MSM_DAILINK_NAME(name) (__CHIPSET__#name)
 
@@ -1290,6 +1300,18 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 		ARRAY_SIZE(msm_int_dapm_widgets));
 	pr_err("%s:: dapm new controls msm_int_dapm_widgets \n", __func__);
 
+#ifdef CONFIG_SND_SOC_AW87XXX
+	ret = aw87xxx_add_codec_controls(bolero_component);
+	if (ret < 0) {
+		pr_err("%s: aw87xxx_add_codec_controls failed, err %d\n",
+			__func__, ret);
+		return ret;
+	}
+#endif
+#if defined(CONFIG_SND_SOC_FS1815)
+	fsm_add_codec_controls(bolero_component);
+#endif
+
 	snd_soc_dapm_ignore_suspend(dapm, "Digital Mic0");
 	snd_soc_dapm_ignore_suspend(dapm, "Digital Mic1");
 	snd_soc_dapm_ignore_suspend(dapm, "Digital Mic2");
@@ -1373,6 +1395,11 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 			ARRAY_SIZE(sm_port_map),
 			sm_port_map);
 	}
+
+#if defined(CONFIG_SND_SOC_LCT_AUDIO_INFO)
+	/* sapphire: /sys/android_audio/{audio_codec,audio_pa} */
+	lct_audio_info_create_sysfs();
+#endif
 
 	snd_soc_dapm_ignore_suspend(dapm, "EAR");
 	snd_soc_dapm_ignore_suspend(dapm, "AUX");

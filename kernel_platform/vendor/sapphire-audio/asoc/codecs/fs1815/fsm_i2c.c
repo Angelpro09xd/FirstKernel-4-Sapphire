@@ -684,6 +684,11 @@ static const struct i2c_device_id fsm_i2c_id[] =
 };
 MODULE_DEVICE_TABLE(i2c, fsm_i2c_id);
 
+static void fsm_i2c_remove__void(struct i2c_client *p)
+{
+	fsm_i2c_remove(p);
+}
+
 static struct i2c_driver fsm_i2c_driver =
 {
 	.driver = {
@@ -698,7 +703,7 @@ static struct i2c_driver fsm_i2c_driver =
 #else
 	.probe    = fsm_i2c_probe,
 #endif
-	.remove   = fsm_i2c_remove,
+	.remove = fsm_i2c_remove__void,
 	.shutdown = fsm_i2c_shutdown,
 	.id_table = fsm_i2c_id,
 };

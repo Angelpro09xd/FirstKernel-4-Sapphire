@@ -216,14 +216,6 @@ ifdef CONFIG_SND_SOC_SWR_DMIC
        SWR_DMIC_OBJS += swr-dmic.o
 endif
 
-ifdef CONFIG_SND_SOC_AW87XXX
-	AW87XXX_OBJS += aw87xxx/aw87xxx.o
-	AW87XXX_OBJS += aw87xxx/aw_device.o
-	AW87XXX_OBJS += aw87xxx/aw_monitor.o
-	AW87XXX_OBJS += aw87xxx/aw_bin_parse.o
-	AW87XXX_OBJS += aw87xxx/aw_dsp.o
-	AW87XXX_OBJS += aw87xxx/aw_acf_bin.o
-endif
 
 ifdef CONFIG_SND_SOC_WSA881X_ANALOG
 	WSA881X_ANALOG_OBJS += wsa881x-analog.o
@@ -336,8 +328,6 @@ swr_dmic_dlkm-y := $(SWR_DMIC_OBJS)
 obj-$(CONFIG_SND_SOC_WSA881X_ANALOG) += wsa881x_analog_dlkm.o
 wsa881x_analog_dlkm-y := $(WSA881X_ANALOG_OBJS)
 
-obj-$(CONFIG_SND_SOC_AW87XXX) += aw87xxx_dlkm.o
-aw87xxx_dlkm-y := $(AW87XXX_OBJS)
 
 obj-$(CONFIG_SND_SOC_MSM_STUB) += stub_dlkm.o
 stub_dlkm-y := $(STUB_OBJS)
