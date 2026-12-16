@@ -990,7 +990,6 @@ static int st21nfc_recovery(struct st21nfc_device *st21nfc_dev) {
 #endif // WITH_PING_DURING_PROBE
 static const struct file_operations st21nfc_dev_fops = {
 	.owner = THIS_MODULE,
-	.llseek = no_llseek,
 	.read = st21nfc_dev_read,
 	.write = st21nfc_dev_write,
 	.open = st21nfc_dev_open,
@@ -1457,10 +1456,20 @@ static const struct acpi_device_id st21nfc_acpi_match[] = { { "SMO2104" }, {} };
 MODULE_DEVICE_TABLE(acpi, st21nfc_acpi_match);
 #endif // CONFIG_ACPI
 
+static void st21nfc_remove__void(struct i2c_client *p)
+{
+	st21nfc_remove(p);
+}
+
+static int st21nfc_probe__p1(struct i2c_client *c)
+{
+	return st21nfc_probe(c, i2c_client_get_device_id(c));
+}
+
 static struct i2c_driver st21nfc_driver = {
 	.id_table = st21nfc_id,
-	.probe = st21nfc_probe,
-	.remove = st21nfc_remove,
+	.probe = st21nfc_probe__p1,
+	.remove = st21nfc_remove__void,
 	.driver =
 		{
 			.owner = THIS_MODULE,

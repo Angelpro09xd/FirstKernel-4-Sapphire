@@ -61,3 +61,16 @@ ccflags-y += -DCONFIG_QCOM_PANEL_EVENT_NOTIFIER_MODULE=1 -DCONFIG_IPC_LOGGING_MO
 
 obj-m += xiaomi_fp.o
 xiaomi_fp-objs := xiaomi_fp/fp_driver.o xiaomi_fp/fp_netlink.o xiaomi_fp/fp_platform.o
+
+# NFC: sapphire ST21NFC driver (stock module name stm_nfc_i2c)
+obj-m += stm_nfc_i2c.o
+stm_nfc_i2c-objs := st21nfc/st21nfc.o
+
+# Vibrator: pm7250b vibrator-ldo ("qcom,qpnp-vibrator-ldo")
+obj-m += leds-qpnp-vibrator-ldo.o
+leds-qpnp-vibrator-ldo-objs := leds/qpnp-vibrator-ldo.o
+
+# SPI GENI controller (IR blaster on spi@4a80000)
+obj-m += spi-msm-geni.o
+spi-msm-geni-objs := spi/msm-geni.o
+CFLAGS_spi/msm-geni.o += -I$(XS)/spi -Wno-macro-redefined

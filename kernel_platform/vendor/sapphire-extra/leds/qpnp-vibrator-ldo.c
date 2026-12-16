@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022, 2024-2025, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #define pr_fmt(fmt)	"%s: " fmt, __func__
@@ -16,6 +16,8 @@
 #include <linux/of_device.h>
 #include <linux/regmap.h>
 #include <linux/workqueue.h>
+#include <linux/platform_device.h>
+#include <linux/of.h>
 
 /* Vibrator-LDO register definitions */
 #define QPNP_VIB_LDO_REG_STATUS1	0x08
@@ -360,8 +362,7 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 	mutex_init(&chip->lock);
 	INIT_WORK(&chip->overdrive_work, qpnp_vib_overdrive_work);
 
-	hrtimer_init(&chip->overdrive_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	chip->overdrive_timer.function = vib_overdrive_timer;
+	hrtimer_setup(&chip->overdrive_timer, vib_overdrive_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	dev_set_drvdata(&pdev->dev, chip);
 
 	chip->cdev.name = "vibrator";
@@ -396,7 +397,7 @@ fail:
 	return ret;
 }
 
-static int qpnp_vibrator_ldo_remove(struct platform_device *pdev)
+static void qpnp_vibrator_ldo_remove(struct platform_device *pdev)
 {
 	struct vib_ldo_chip *chip = dev_get_drvdata(&pdev->dev);
 
@@ -407,7 +408,6 @@ static int qpnp_vibrator_ldo_remove(struct platform_device *pdev)
 	mutex_destroy(&chip->lock);
 	dev_set_drvdata(&pdev->dev, NULL);
 
-	return 0;
 }
 
 static const struct of_device_id vibrator_ldo_match_table[] = {
@@ -428,4 +428,4 @@ static struct platform_driver qpnp_vibrator_ldo_driver = {
 module_platform_driver(qpnp_vibrator_ldo_driver);
 
 MODULE_DESCRIPTION("QPNP Vibrator-LDO driver");
-MODULE_LICENSE("GPL v2");
+MODULE_LICENSE("GPL");
