@@ -1,12 +1,14 @@
-# sapphire kernel — FirstKernel
+# sapphire kernel — FirstKernel 5.15
 
-> **Archived — frozen reference.** This repository keeps the sapphire kernel exactly as it was reverse-engineered and tested (branch `FirstKernel`: the decompiled tree that boots and runs everything on the phone). It is intentionally left as close to the original as possible and will not change.
+> **Frozen reference.** This branch keeps the tested 5.15 kernel (`5.15.194-android13-8-FirstKernel`) exactly as it ran on the phone. It will not change; development continues on Linux 6.18.
+>
+> Branches: [`FirstKernel-6.18`](../../tree/FirstKernel-6.18) (default, Linux 6.18), [`FirstKernel-6.18-CI`](../../tree/FirstKernel-6.18-CI) (GitHub Actions, flashable zips), [`FirstKernel-5.15`](../../tree/FirstKernel-5.15) (the tested 5.15 tree), [`reverse-engineering`](../../tree/reverse-engineering) (decompiled modules, analysis, tools).
 >
 > Development continues in [The-Angel-Place-Sapphire](https://github.com/The-Angel-Place-Sapphire): [kernel_xiaomi_sapphire](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire), [kernel_xiaomi_sapphire-modules](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire-modules), [kernel_xiaomi_sapphire-devicetrees](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire-devicetrees).
 
 Open-source kernel tree for the **Redmi Note 13 4G** (`sapphire` / `sapphiren`, Qualcomm SM6225 "khaje", Android 13-5.15 GKI). Everything here has been **tested and works on a real device**. The phone runs entirely on a kernel built from this source: the GKI kernel (**FirstKernel**), all 317 vendor modules and the device tree.
 
-The reverse-engineering work behind it (decompiled stock modules, analysis, patches, tools) is on the [`main`](../../tree/main) branch.
+The reverse-engineering work behind it (decompiled stock modules, analysis, patches, tools) is on the [`reverse-engineering`](../../tree/reverse-engineering) branch.
 
 ## Status
 
@@ -64,7 +66,7 @@ Xiaomi changed some **data** and **build options** in otherwise unmodified drive
 Where the stock Xiaomi modules have real bugs, they are fixed here instead of copied (uninitialised mutexes, OF match tables without sentinel, focaltech `BLANK_LP` work never initialised, `tp_data_dump` use-after-free, fingerprint notifier never unregistered, millet skb leak, sc8541 slave-mode overrun). Each fix is commented in the source.
 
 **Still to do:**
-- have `build.sh` also pack the final `vendor_boot.img` / `vendor_dlkm.img` (today the `.ko` files and DTBs are packed into the stock images with the repack tools on `main`).
+- have `build.sh` also pack the final `vendor_boot.img` / `vendor_dlkm.img` (today the `.ko` files and DTBs are packed into the stock images with the repack tools on `reverse-engineering`).
 
 ## Layout
 
@@ -82,7 +84,7 @@ build/stock_defconfig          GKI config extracted from the stock boot.img
 build/stock-closed.symvers     CRCs of closed stock exports used by our modules (qpnp-smb5)
 ```
 
-The `msm-kernel` and `audio-kernel` changes are also published as patch series on top of the exact CLO revisions on [`main`](../../tree/main/patches).
+The `msm-kernel` and `audio-kernel` changes are also published as patch series on top of the exact CLO revisions on [`reverse-engineering`](../../tree/reverse-engineering/patches).
 
 ## Building
 
@@ -117,7 +119,7 @@ The ABI matters:
 1. Replace the modules in the device `vendor_dlkm` image. Keep the file names, `modules.load`, `modules.dep`, SELinux contexts and EROFS layout.
 2. Flash it to `vendor_dlkm_<slot>` from fastbootd.
 
-The repack and verification tools are in [`main/tools`](../../tree/main/tools).
+The repack and verification tools are in [`reverse-engineering/tools`](../../tree/reverse-engineering/tools).
 
 > Keep a recovery that boots on the slot you are testing. An Android → recovery reboot into a recovery that cannot boot on that slot looks exactly like a kernel bootloop.
 
