@@ -1,6 +1,2 @@
-modules:
-	$(MAKE) -C $(KERNEL_SRC) M=$(M) modules $(KBUILD_OPTIONS) VERBOSE=1
-modules_install:
-	$(MAKE) M=$(M) -C $(KERNEL_SRC) modules_install
-clean:
-	$(MAKE) -C $(KERNEL_SRC) M=$(M) clean
+#for AWINIC AW87XXX Smart K PA
+obj-$(CONFIG_SND_SOC_AW87XXX) += aw87xxx.o aw_device.o aw_monitor.o aw_bin_parse.o aw_dsp.o aw_acf_bin.o

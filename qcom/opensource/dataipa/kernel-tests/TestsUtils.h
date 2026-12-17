@@ -30,7 +30,7 @@
 #ifndef __TESTS_UTILS__H__
 #define __TESTS_UTILS__H__
 
-#include <stdarg.h>
+#include <linux/stdarg.h>
 #include <vector>
 #include <string>
 #include <linux/if_ether.h>

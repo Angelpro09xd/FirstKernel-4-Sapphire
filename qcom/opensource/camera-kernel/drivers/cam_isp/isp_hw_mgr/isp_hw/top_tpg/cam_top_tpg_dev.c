@@ -50,8 +50,7 @@ int cam_top_tpg_probe(struct platform_device *pdev)
 	/* get top tpg hw index */
 	of_property_read_u32(pdev->dev.of_node, "cell-index", &tpg_dev_idx);
 	/* get top tpg hw information */
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev) {
 		CAM_ERR(CAM_ISP, "No matching table for the top tpg hw");
 		rc = -EINVAL;
@@ -102,7 +101,7 @@ err:
 	return rc;
 }
 
-int cam_top_tpg_remove(struct platform_device *pdev)
+void cam_top_tpg_remove(struct platform_device *pdev)
 {
 	struct cam_top_tpg_hw          *tpg_dev = NULL;
 	struct cam_hw_intf             *tpg_hw_intf;
@@ -121,7 +120,7 @@ int cam_top_tpg_remove(struct platform_device *pdev)
 	kfree(tpg_dev);
 	kfree(tpg_hw_info);
 	kfree(tpg_hw_intf);
-	return 0;
+	return;
 }
 
 int cam_top_tpg_hw_init(struct cam_hw_intf **top_tpg_hw,

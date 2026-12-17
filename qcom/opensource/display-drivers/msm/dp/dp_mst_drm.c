@@ -33,10 +33,10 @@
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_atomic.h>
 #include <drm/drm_crtc.h>
-#include <drm/drm_dp_mst_helper.h>
+#include <drm/display/drm_dp_mst_helper.h>
 #include <drm/drm_fixed.h>
 #include <drm/drm_connector.h>
-#include <drm/drm_dp_helper.h>
+#include <drm/display/drm_dp_helper.h>
 #include <linux/version.h>
 
 #include "msm_drv.h"
@@ -285,7 +285,7 @@ static const struct dp_drm_mst_fw_helper_ops drm_dp_mst_fw_helper_ops = {
 
 /* DP MST Bridge OPs */
 
-static int dp_mst_bridge_attach(struct drm_bridge *dp_bridge,
+static int dp_mst_bridge_attach(struct drm_bridge *dp_bridge, struct drm_encoder *encoder,
 				enum drm_bridge_attach_flags flags)
 {
 	struct dp_mst_bridge *bridge;
@@ -840,6 +840,7 @@ int dp_mst_drm_bridge_init(void *data, struct drm_encoder *encoder)
 	bridge->display = display;
 	bridge->base.funcs = &dp_mst_bridge_ops;
 	bridge->base.encoder = encoder;
+	kref_init(&bridge->base.refcount);	/* k618: display 2, the driver's own reference */
 
 	priv = dev->dev_private;
 

@@ -74,8 +74,7 @@ int cam_tfe_probe(struct platform_device *pdev)
 	}
 	core_info = (struct cam_tfe_hw_core_info *)tfe_hw->core_info;
 
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev) {
 		CAM_ERR(CAM_ISP, "Of_match Failed");
 		rc = -EINVAL;
@@ -127,7 +126,7 @@ end:
 	return rc;
 }
 
-int cam_tfe_remove(struct platform_device *pdev)
+void cam_tfe_remove(struct platform_device *pdev)
 {
 	struct cam_hw_info                *tfe_hw = NULL;
 	struct cam_hw_intf                *tfe_hw_intf = NULL;
@@ -137,7 +136,7 @@ int cam_tfe_remove(struct platform_device *pdev)
 	tfe_hw_intf = platform_get_drvdata(pdev);
 	if (!tfe_hw_intf) {
 		CAM_ERR(CAM_ISP, "Error! No data in pdev");
-		return -EINVAL;
+		return;
 	}
 
 	CAM_DBG(CAM_ISP, "type %d index %d",
@@ -179,7 +178,7 @@ deinit_soc:
 free_tfe_hw_intf:
 	kfree(tfe_hw_intf);
 
-	return rc;
+	return;
 }
 
 int cam_tfe_hw_init(struct cam_hw_intf **tfe_hw, uint32_t hw_idx)

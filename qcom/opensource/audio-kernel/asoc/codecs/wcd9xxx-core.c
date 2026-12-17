@@ -1151,7 +1151,7 @@ static int wcd9xxx_i2c_probe(struct i2c_client *client,
 		}
 		wcd9xxx->type = WCD9XXX;
 		if (client->dev.of_node) {
-			of_id = of_match_device(wcd9xxx_of_match, &client->dev);
+			of_id = of_match_node(wcd9xxx_of_match, (client)->dev.of_node);
 			if (of_id) {
 				wcd9xxx->type = *((int *)of_id->data);
 				dev_info(&client->dev, "%s: codec type is %d\n",

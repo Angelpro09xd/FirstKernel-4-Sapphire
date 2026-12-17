@@ -18,7 +18,7 @@
 #define I2C_COMPARE_MATCH 0
 #define I2C_COMPARE_MISMATCH 1
 
-#define I2C_REG_DATA_MAX       (8*1024)
+#define I2C_REG_DATA_MAX       (35*1024)
 
 /**
  * @client: CCI client structure
@@ -170,5 +170,17 @@ int32_t cam_qup_i2c_write_continuous_table(
 	struct camera_io_master *client,
 	struct cam_sensor_i2c_reg_setting *write_setting,
 	uint8_t cam_sensor_i2c_write_flag);
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+// add smbus interface for qup i2c not work
+int32_t cam_qup_i2c_read_smbus(struct i2c_client *client,
+	uint32_t addr, uint32_t *data,
+	enum camera_sensor_i2c_type addr_type,
+	enum camera_sensor_i2c_type data_type);
+
+int32_t cam_qup_i2c_write_table_smbus(
+	struct camera_io_master *client,
+	struct cam_sensor_i2c_reg_setting *write_setting);
+#endif
 
 #endif /*_CAM_SENSOR_I2C_H*/

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
+ * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -58,7 +59,7 @@ void convert_to_drm_mode(const struct dp_display_mode *dp_mode,
 	drm_mode_set_name(drm_mode);
 }
 
-static int dp_bridge_attach(struct drm_bridge *dp_bridge,
+static int dp_bridge_attach(struct drm_bridge *dp_bridge, struct drm_encoder *encoder,
 				enum drm_bridge_attach_flags flags)
 {
 	struct dp_bridge *bridge = to_dp_bridge(dp_bridge);
@@ -596,6 +597,18 @@ int dp_connector_get_modes(struct drm_connector *connector,
 	return rc;
 }
 
+int dp_connnector_set_info_blob(struct drm_connector *connector,
+		void *info, void *display, struct msm_mode_info *mode_info)
+{
+	struct dp_display *dp_display = display;
+	const char *display_type = NULL;
+
+	dp_display->get_display_type(dp_display, &display_type);
+	sde_kms_info_add_keystr(info,
+			"display type", display_type);
+	return 0;
+}
+
 int dp_drm_bridge_init(void *data, struct drm_encoder *encoder,
 	u32 max_mixer_count, u32 max_dsc_count)
 {
@@ -615,6 +628,7 @@ int dp_drm_bridge_init(void *data, struct drm_encoder *encoder,
 	bridge->display = display;
 	bridge->base.funcs = &dp_bridge_ops;
 	bridge->base.encoder = encoder;
+	kref_init(&bridge->base.refcount);	/* k618: display 2, the driver's own reference */
 
 	priv = dev->dev_private;
 

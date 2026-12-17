@@ -210,8 +210,8 @@ int rtc6226_vidioc_querycap(struct file *file, void *priv,
 	struct v4l2_capability *capability)
 {
 	FMDBG("%s enter\n", __func__);
-	strlcpy(capability->driver, DRIVER_NAME, sizeof(capability->driver));
-	strlcpy(capability->card, DRIVER_CARD, sizeof(capability->card));
+	strscpy(capability->driver, DRIVER_NAME, sizeof(capability->driver));
+	strscpy(capability->card, DRIVER_CARD, sizeof(capability->card));
 	capability->device_caps = V4L2_CAP_HW_FREQ_SEEK | V4L2_CAP_READWRITE |
 		V4L2_CAP_TUNER | V4L2_CAP_RADIO | V4L2_CAP_RDS_CAPTURE;
 	capability->capabilities = capability->device_caps |
@@ -697,8 +697,7 @@ static int rtc6226_dt_parse_vreg_info(struct device *dev,
 /*
  * rtc6226_i2c_probe - probe for the device
  */
-static int rtc6226_i2c_probe(struct i2c_client *client,
-	const struct i2c_device_id *id)
+static int rtc6226_i2c_probe(struct i2c_client *client)
 {
 	struct rtc6226_device *radio;
 	struct v4l2_device *v4l2_dev;
@@ -929,7 +928,7 @@ err_vreg:
 /*
  * rtc6226_i2c_remove - remove the device
  */
-static int rtc6226_i2c_remove(struct i2c_client *client)
+static void rtc6226_i2c_remove(struct i2c_client *client)
 {
 	struct rtc6226_device *radio = i2c_get_clientdata(client);
 
@@ -942,8 +941,6 @@ static int rtc6226_i2c_remove(struct i2c_client *client)
 	v4l2_device_unregister(&radio->v4l2_dev);
 	kfree(radio);
 	FMDBG("%s exit\n", __func__);
-
-	return 0;
 }
 
 #ifdef CONFIG_PM

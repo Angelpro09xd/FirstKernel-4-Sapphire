@@ -13,8 +13,12 @@
 #include <linux/workqueue.h>
 #include <linux/slab.h>
 #include <linux/timer.h>
-
 #include "cam_req_mgr_core.h"
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include <linux/kthread.h>
+#define CAM_WORKQ_FLAG_UX                        (1 << 2)
+#endif
 
 /* Flag to create a high priority workq */
 #define CAM_WORKQ_FLAG_HIGH_PRIORITY             (1 << 0)
@@ -103,6 +107,11 @@ struct cam_req_mgr_core_workq {
 		struct crm_workq_task *pool;
 		uint32_t               num_task;
 	} task;
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	char                 workq_name[128];
+	struct task_struct   *thread;
+	struct mutex         rt_lock;
+#endif
 };
 
 /**
@@ -121,6 +130,12 @@ struct cam_req_mgr_core_workq {
 int cam_req_mgr_workq_create(char *name, int32_t num_tasks,
 	struct cam_req_mgr_core_workq **workq, enum crm_workq_context in_irq,
 	int flags);
+
+/**
+ * cam_req_mgr_process_workq() - main loop handling
+ * @w: workqueue task pointer
+ */
+void cam_req_mgr_process_workq(struct work_struct *w);
 
 /**
  * cam_req_mgr_workq_destroy()

@@ -11,6 +11,9 @@
 #include "dsi_defs.h"
 #include "dsi_phy_hw.h"
 #include "dsi_catalog.h"
+#ifdef OPLUS_FEATURE_DISPLAY
+#include "dsi_display.h"
+#endif
 
 #define DSIPHY_CMN_REVISION_ID0						0x000
 #define DSIPHY_CMN_REVISION_ID1						0x004
@@ -359,6 +362,9 @@ static void dsi_phy_hw_dphy_enable(struct dsi_phy_hw *phy,
 			    struct dsi_phy_cfg *cfg)
 {
 	struct dsi_phy_per_lane_cfgs *timing = &cfg->timing;
+#ifdef OPLUS_FEATURE_DISPLAY
+	struct dsi_display *display = get_main_display();
+#endif
 	u32 data;
 	u32 minor_ver = 0;
 	bool less_than_1500_mhz = false;
@@ -428,7 +434,11 @@ static void dsi_phy_hw_dphy_enable(struct dsi_phy_hw *phy,
 
 	/* Configure PHY lane swap */
 	dsi_phy_hw_v4_0_lane_swap_config(phy, &cfg->lane_map);
-
+#ifdef OPLUS_FEATURE_DISPLAY
+	if(display && display->panel && (!strcmp(display->panel->name, "AE178 p 4 A0030 video mode panel"))){
+		vreg_ctrl_0 = 0x51;
+	}
+#endif
 	/* Enable LDO */
 	DSI_W32(phy, DSIPHY_CMN_VREG_CTRL_0, vreg_ctrl_0);
 	DSI_W32(phy, DSIPHY_CMN_VREG_CTRL_1, vreg_ctrl_1);

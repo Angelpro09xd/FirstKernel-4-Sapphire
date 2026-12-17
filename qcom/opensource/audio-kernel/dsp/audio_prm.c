@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/slab.h>
@@ -18,10 +18,14 @@
 #include <dsp/audio_prm.h>
 #include <dsp/spf-core.h>
 #include <dsp/audio_notifier.h>
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+#include "feedback/oplus_audio_kernel_fb.h"
+#endif
 
 #define TIMEOUT_MS 500
 #define MAX_RETRY_COUNT 3
 #define APM_READY_WAIT_DURATION 2
+#define GPR_SEND_PKT_APM_TIMEOUT_MS 0
 
 struct audio_prm {
 	struct gpr_device *adev;
@@ -102,7 +106,8 @@ static int prm_gpr_send_pkt(struct gpr_pkt *pkt, wait_queue_head_t *wait)
 			(gpr_get_q6_state() == GPR_SUBSYS_LOADED)) {
 		pr_info("%s: apm ready check not done\n", __func__);
 		retry = 0;
-		while (!spf_core_is_apm_ready() && retry < MAX_RETRY_COUNT) {
+		while (!spf_core_is_apm_ready(GPR_SEND_PKT_APM_TIMEOUT_MS) &&
+							retry < MAX_RETRY_COUNT) {
 			msleep(APM_READY_WAIT_DURATION);
 			++retry;
 		}
@@ -113,6 +118,11 @@ static int prm_gpr_send_pkt(struct gpr_pkt *pkt, wait_queue_head_t *wait)
 	ret = gpr_send_pkt(g_prm.adev, pkt);
 	if (ret < 0) {
 		pr_err("%s: packet not transmitted %d\n", __func__, ret);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+		if (gpr_get_q6_state() == GPR_SUBSYS_LOADED) {
+			ratelimited_fb("payload@@audio_prm:packet not transmitted,ret=%d", ret);
+		}
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 		mutex_unlock(&g_prm.lock);
 		return ret;
 	}
@@ -124,9 +134,19 @@ static int prm_gpr_send_pkt(struct gpr_pkt *pkt, wait_queue_head_t *wait)
 		if (!ret) {
 			pr_err("%s: pkt send timeout\n", __func__);
 			ret = -ETIMEDOUT;
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			if (gpr_get_q6_state() == GPR_SUBSYS_LOADED) {
+				ratelimited_fb("payload@@audio_prm:pkt send timeout,ret=%d", ret);
+			}
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 		} else if (atomic_read(&g_prm.status) > 0) {
 			pr_err("%s: DSP returned error %d\n", __func__,
 				atomic_read(&g_prm.status));
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			if (gpr_get_q6_state() == GPR_SUBSYS_LOADED) {
+				ratelimited_fb("payload@@audio_prm:DSP returned error,ret=%d", atomic_read(&g_prm.status));
+			}
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 			ret = -EINVAL;
 		} else {
 			ret = 0;

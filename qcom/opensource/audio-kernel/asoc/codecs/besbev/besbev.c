@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
@@ -45,6 +45,8 @@
 #define T1_TEMP -10
 #define T2_TEMP 150
 #define LOW_TEMP_THRESHOLD 5
+#define UNLOCK_CONTIN_TEMP_READ 0x01
+#define LOCK_CONTIN_TEMP_READ 0x00
 #define HIGH_TEMP_THRESHOLD 45
 #define TEMP_INVALID	0xFFFF
 #define BESBEV_TEMP_RETRY 3
@@ -107,6 +109,40 @@ enum {
 	BESBEV_NUM_IRQS,
 };
 
+struct bb_reg_mask_val {
+	u16 reg;
+	u8 mask;
+	u8 val;
+};
+
+static const struct bb_reg_mask_val bb_init[] = {
+	{BESBEV_IVSENSE_ADC_5,                  0x30,   0x05},
+	{BESBEV_IVSENSE_ADC_4,                  0x30,   0x05},
+	{BESBEV_IVSENSE_ISENSE2,                0x0F,   0x0A},
+	{BESBEV_IVSENSE_ADC_6,                  0x02,   0x02},
+	{BESBEV_IVSENSE_ADC_2,                  0x40,   0x00},
+	{BESBEV_IVSENSE_ADC_7,                  0x04,   0x04},
+	{BESBEV_IVSENSE_ADC_7,                  0x02,   0x02},
+	{BESBEV_SPK_TOP_DAC_CTRL_REG,           0x01,   0x01},
+	{BESBEV_DRE_CTL_1,                      0x01,   0x01},
+	{BESBEV_VAGC_TIME,                      0x0C,   0x0C},
+	{BESBEV_VAGC_TIME,                      0x03,   0x03},
+	{BESBEV_VAGC_ATTN_LVL_1_2,              0x30,   0x11},
+	{BESBEV_VAGC_ATTN_LVL_3,                0x03,   0x02},
+	// Enable BCL or Enable "VBAT_AGC_EN (BOP)"
+	{BESBEV_VAGC_CTL,                       0x71,   0x41},
+	{BESBEV_TAGC_CTL,                       0x0E,   0x0A},
+	{BESBEV_TAGC_TIME,                      0x30,   0x10},
+	{BESBEV_TAGC_E2E_GAIN,                  0x07,   0x04},
+	{BESBEV_TAGC_CTL,                       0x01,   0x01},
+	{BESBEV_TEMP_CONFIG0,                   0x07,   0x02},
+	{BESBEV_TEMP_CONFIG1,                   0x07,   0x02},
+	{BESBEV_PA_OTP_LOW_M,                   0xFF,   0x49},
+	{BESBEV_PA_OTP_LOW_L,                   0xC0,   0x80},
+	{BESBEV_PA_OTP_HIGH_M,                  0xFF,   0xC9},
+	{BESBEV_PA_OTP_HIGH_L,                  0xC0,   0x40},
+};
+
 static const struct regmap_irq BESBEV_IRQs[BESBEV_NUM_IRQS] = {
 	REGMAP_IRQ_REG(BESBEV_IRQ_INT_SAF2WAR, 0, 0x01),
 	REGMAP_IRQ_REG(BESBEV_IRQ_INT_WAR2SAF, 0, 0x02),
@@ -149,92 +185,22 @@ static int besbev_handle_post_irq(void *data)
 	return IRQ_HANDLED;
 }
 
-static int besbev_swr_ctrl(struct snd_soc_dapm_widget *w,
-					struct snd_kcontrol *kcontrol,
-					int event)
-{
-	int ret = 0;
-	struct snd_soc_component *component =
-			snd_soc_dapm_to_component(w->dapm);
-	struct besbev_priv *besbev = snd_soc_component_get_drvdata(component);
-
-	if (!besbev) {
-		dev_err(component->dev, "%s: besbev is NULL\n", __func__);
-		return -EINVAL;
-	}
-
-	switch (event) {
-	case SND_SOC_DAPM_PRE_PMU:
-		ret = swr_slvdev_datapath_control(besbev->swr_dev,
-					besbev->swr_dev->dev_num, true);
-		break;
-	case SND_SOC_DAPM_POST_PMD:
-		ret = swr_slvdev_datapath_control(besbev->swr_dev,
-					besbev->swr_dev->dev_num, false);
-		break;
-	};
-
-	return ret;
-}
-
 static int besbev_init_reg(struct snd_soc_component *component,
 				bool speaker_present)
 {
+	int i;
+
 	if (speaker_present == true) {
-		snd_soc_component_update_bits(component, BESBEV_VAGC_TIME,
-						0x0C, 0x0C);
-		snd_soc_component_update_bits(component, BESBEV_VAGC_TIME,
-						0x03, 0x03);
-		snd_soc_component_update_bits(component,
-						BESBEV_VAGC_ATTN_LVL_1_2,
-						0x77, 0x11);
-		snd_soc_component_update_bits(component,
-						BESBEV_VAGC_ATTN_LVL_3,
-						0x07, 0x02);
-		/* Enable BCL, Enable "VBAT_AGC_EN"*/
-		snd_soc_component_update_bits(component, BESBEV_VAGC_CTL,
-						0x71, 0x41);
-
-		snd_soc_component_update_bits(component, BESBEV_TAGC_CTL,
-						0x0E, 0x0A);
-		snd_soc_component_update_bits(component, BESBEV_TAGC_TIME,
-						0x30, 0x10);
-		snd_soc_component_update_bits(component, BESBEV_TAGC_E2E_GAIN,
-						0x1F, 0x04);
-		snd_soc_component_update_bits(component, BESBEV_TAGC_CTL,
-						0x01, 0x01);
-		snd_soc_component_update_bits(component, BESBEV_TEMP_CONFIG0,
-						0x07, 0x02);
-		snd_soc_component_update_bits(component, BESBEV_TEMP_CONFIG1,
-						0x07, 0x02);
-
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ADC_4,
-						0x70, 0x00);
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ADC_5,
-						0x0C, 0x00);
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ADC_5,
-						0x70, 0x00);
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ADC_5,
-						0xF, 0x5);
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ISENSE2,
-						0x0F, 0x0A);
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ADC_6,
-						0x02, 0x02);
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ADC_2,
-						0x40, 0x00);
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ADC_7,
-						0x04, 0x04);
-		snd_soc_component_update_bits(component, BESBEV_IVSENSE_ADC_7,
-						0x02, 0x02);
-
-		snd_soc_component_update_bits(component, BESBEV_DRE_CTL_1,
-						0x01, 0x01);
+		for (i = 0; i < ARRAY_SIZE(bb_init); i++) {
+			snd_soc_component_update_bits(component, bb_init[i].reg,
+						bb_init[i].mask, bb_init[i].val);
+		}
 	}
 	/* Disable mic bias pull down */
 	snd_soc_component_update_bits(component, BESBEV_ANA_MICBIAS_MICB_1_2_EN,
-					0x01, 0x00);
+								0x01, 0x00);
 	snd_soc_component_update_bits(component, BESBEV_CKWD_CKWD_CTL_1,
-					0x1F, 0x1B);
+								0x1F, 0x1B);
 	return 0;
 }
 
@@ -424,6 +390,50 @@ static int besbev_rx_connect_port(struct snd_soc_component *component,
 	return ret;
 }
 
+static int besbev_swr_ctrl(struct snd_soc_dapm_widget *w,
+					struct snd_kcontrol *kcontrol,
+					int event)
+{
+	int ret = 0;
+	struct snd_soc_component *component =
+			snd_soc_dapm_to_component(w->dapm);
+	struct besbev_priv *besbev = snd_soc_component_get_drvdata(component);
+
+	if (!besbev) {
+		dev_err(component->dev, "%s: besbev is NULL\n", __func__);
+		return -EINVAL;
+	}
+
+	switch (event) {
+	case SND_SOC_DAPM_PRE_PMU:
+		ret = swr_slvdev_datapath_control(besbev->swr_dev,
+					besbev->swr_dev->dev_num, true);
+		break;
+	case SND_SOC_DAPM_POST_PMD:
+		if (besbev->speaker_present == true)
+			besbev_rx_connect_port(component, ADC1 + (w->shift),
+						false);
+		else
+			besbev_tx_connect_port(component, ADC1 + (w->shift),
+						false);
+		if (w->shift) {
+			snd_soc_component_update_bits(component,
+				BESBEV_ANA_TX_MISC_CTL, 0x02, 0x00);
+			snd_soc_component_update_bits(component,
+				BESBEV_DIG_SWR_CDC_TX_MODE, 0x30, 0x00);
+		} else {
+			snd_soc_component_update_bits(component,
+				BESBEV_ANA_TX_MISC_CTL, 0x04, 0x00);
+			snd_soc_component_update_bits(component,
+				BESBEV_DIG_SWR_CDC_TX_MODE, 0x03, 0x00);
+		}
+		besbev_global_mbias_disable(component);
+		break;
+	};
+
+	return ret;
+}
+
 int besbev_global_mbias_enable(struct snd_soc_component *component)
 {
 	struct besbev_priv *besbev = snd_soc_component_get_drvdata(component);
@@ -513,24 +523,8 @@ static int besbev_codec_enable_adc(struct snd_soc_dapm_widget *w,
 		}
 		break;
 	case SND_SOC_DAPM_POST_PMD:
-		if (besbev->speaker_present == true)
-			besbev_rx_connect_port(component, ADC1 + (w->shift),
-						false);
-		else
-			besbev_tx_connect_port(component, ADC1 + (w->shift),
-						false);
-		if (w->shift) {
-			snd_soc_component_update_bits(component,
-				BESBEV_ANA_TX_MISC_CTL, 0x02, 0x00);
-			snd_soc_component_update_bits(component,
-				BESBEV_DIG_SWR_CDC_TX_MODE, 0x30, 0x00);
-		} else {
-			snd_soc_component_update_bits(component,
-				BESBEV_ANA_TX_MISC_CTL, 0x04, 0x00);
-			snd_soc_component_update_bits(component,
-				BESBEV_DIG_SWR_CDC_TX_MODE, 0x03, 0x00);
-		}
-		besbev_global_mbias_disable(component);
+		swr_slvdev_datapath_control(besbev->swr_dev,
+					besbev->swr_dev->dev_num, false);
 		break;
 	};
 
@@ -1154,7 +1148,7 @@ static int besbev_enable_swr_dac_port(struct snd_soc_dapm_widget *w,
 			++num_port;
 		}
 		if (besbev->visense_enable) {
-			besbev_set_port_params(component, SWR_VISENSE_PORT,
+			besbev_set_port_params(component, SPKR_L_VI,
 					&port_id[num_port], &num_ch[num_port],
 					&ch_mask[num_port], &ch_rate[num_port],
 					&port_type[num_port], CODEC_RX);
@@ -1182,7 +1176,7 @@ static int besbev_enable_swr_dac_port(struct snd_soc_dapm_widget *w,
 			++num_port;
 		}
 		if (besbev->visense_enable) {
-			besbev_set_port_params(component, SWR_VISENSE_PORT,
+			besbev_set_port_params(component, SPKR_L_VI,
 					&port_id[num_port], &num_ch[num_port],
 					&ch_mask[num_port], &ch_rate[num_port],
 					&port_type[num_port], CODEC_RX);
@@ -1249,7 +1243,6 @@ static int besbev_spkr_event(struct snd_soc_dapm_widget *w,
 						0x01, 0x00);
 		snd_soc_component_update_bits(component, BESBEV_PDM_WD_CTL,
 						0x01, 0x01);
-		wcd_enable_irq(&besbev->irq_info, BESBEV_IRQ_INT_UVLO);
 		/* Force remove group */
 		swr_remove_from_group(besbev->swr_dev,
 				      besbev->swr_dev->dev_num);
@@ -1280,6 +1273,16 @@ static int besbev_spkr_event(struct snd_soc_dapm_widget *w,
 					BESBEV_VBAT_ADC_FLT_CTL, 0x0E, 0x00);
 		snd_soc_component_update_bits(component, BESBEV_PA_FSM_CTL,
 						0x01, 0x00);
+
+		/* As part of usecase stop to disable the PA we update
+		 * BESBEV_PA_FSM_CTL to 0x00 which triggers the Global PA_EN to 0
+		 * It takes some time to completely disable the PA.
+		 * During this PA disabling time if we suddenly cut-off/disable the
+		 * speaker VDD it will result in POP sound.
+		 * Adding sleep for PA to get disabled and then disable supply.
+		 */
+		msleep(10);
+
 		/* PDM watchdog control disable*/
 		snd_soc_component_update_bits(component, BESBEV_PDM_WD_CTL,
 						0x01, 0x00);
@@ -1634,8 +1637,9 @@ int besbev_amic_init(struct snd_soc_component *component)
 	struct besbev_priv *besbev = snd_soc_component_get_drvdata(component);
 	struct besbev_pdata *pdata = NULL;
 
-	if (!besbev) {
-		dev_err(component->dev, "%s: besbev is NULL\n", __func__);
+	if (!besbev || besbev->visense_support) {
+		dev_err(component->dev, "%s: besbev is NULL or VI sense is"
+			" supported,so avoid AMIC init \n", __func__);
 		return -EINVAL;
 	}
 
@@ -1792,8 +1796,8 @@ static int32_t besbev_temp_reg_read(struct snd_soc_component *component,
 		dev_err(component->dev, "%s: besbev is NULL\n", __func__);
 		return -EINVAL;
 	}
-
 	mutex_lock(&besbev->res_lock);
+	besbev_global_mbias_enable(component);
 
 	snd_soc_component_update_bits(component, BESBEV_PA_FSM_BYP,
 				0x01, 0x01);
@@ -1807,15 +1811,22 @@ static int32_t besbev_temp_reg_read(struct snd_soc_component *component,
 				0x20, 0x20);
 	snd_soc_component_update_bits(component, BESBEV_PA_FSM_BYP,
 				0x40, 0x40);
+	/**
+	 * Disable read continous temp value
+	 */
 	snd_soc_component_update_bits(component, BESBEV_TADC_VALUE_CTL,
-				0x01, 0x00);
+				0x01, LOCK_CONTIN_TEMP_READ);
+
 	besbev_temp_reg->dmeas_msb = snd_soc_component_read(
 					component, BESBEV_TEMP_MSB);
 	besbev_temp_reg->dmeas_lsb = snd_soc_component_read(
 					component, BESBEV_TEMP_LSB);
-
+	 /**
+      * Enable read continous temp value
+      */
 	snd_soc_component_update_bits(component, BESBEV_TADC_VALUE_CTL,
-				0x01, 0x01);
+				0x01, UNLOCK_CONTIN_TEMP_READ);
+
 	besbev_temp_reg->d1_msb = snd_soc_component_read(
 					component, BESBEV_PA_OTP_LOW_M);
 	besbev_temp_reg->d1_lsb = snd_soc_component_read(
@@ -1827,6 +1838,7 @@ static int32_t besbev_temp_reg_read(struct snd_soc_component *component,
 
 	snd_soc_component_update_bits(component, BESBEV_PA_FSM_BYP,
 				0xE7, 0x00);
+	besbev_global_mbias_disable(component);
 	mutex_unlock(&besbev->res_lock);
 
 	return 0;
@@ -1868,10 +1880,11 @@ static int besbev_get_temperature(struct snd_soc_component *component,
 		    (reg.d2_msb < 185 || reg.d2_msb > 218) ||
 		    (!(reg.d2_lsb == 0 || reg.d2_lsb == 64 || reg.d2_lsb == 128 ||
 			reg.d2_lsb == 192))) {
-			printk_ratelimited("%s: Temperature registers[%d %d %d %d] are out of range\n",
-					   __func__, reg.d1_msb, reg.d1_lsb, reg.d2_msb,
-					   reg.d2_lsb);
+			printk_ratelimited("%s: Temperature registers[%d %d %d %d]"
+				"are out of range\n", __func__, reg.d1_msb,
+				reg.d1_lsb, reg.d2_msb, reg.d2_lsb);
 		}
+
 		dmeas = ((reg.dmeas_msb << 0x8) | reg.dmeas_lsb) >> 0x6;
 		d1 = ((reg.d1_msb << 0x8) | reg.d1_lsb) >> 0x6;
 		d2 = ((reg.d2_msb << 0x8) | reg.d2_lsb) >> 0x6;
@@ -1955,15 +1968,15 @@ static int besbev_soc_codec_probe(struct snd_soc_component *component)
 		snd_soc_dapm_ignore_suspend(dapm, "BESBEV_AIF Playback");
 
 		memset(w_name, 0, sizeof(w_name));
-		strlcpy(w_name, "SPKR_IN", sizeof(w_name));
+		strscpy(w_name, "SPKR_IN", sizeof(w_name));
 		snd_soc_dapm_ignore_suspend(dapm, w_name);
 
 		memset(w_name, 0, sizeof(w_name));
-		strlcpy(w_name, "SWR DAC_PORT", sizeof(w_name));
+		strscpy(w_name, "SWR DAC_PORT", sizeof(w_name));
 		snd_soc_dapm_ignore_suspend(dapm, w_name);
 
 		memset(w_name, 0, sizeof(w_name));
-		strlcpy(w_name, "SPKR", sizeof(w_name));
+		strscpy(w_name, "SPKR", sizeof(w_name));
 		snd_soc_dapm_ignore_suspend(dapm, w_name);
 
 		/* Register event notifier */
@@ -2286,7 +2299,7 @@ static struct snd_soc_dai_driver besbev_dai[] = {
 
 static int besbev_bind(struct device *dev)
 {
-	int ret = 0, i = 0, comp_support = 0;
+	int ret = 0, i = 0, comp_support = 0, val = 0;
 	struct besbev_priv *besbev = NULL;
 	struct besbev_pdata *pdata = NULL;
 	struct wcd_ctrl_platform_data *plat_data = NULL;
@@ -2419,6 +2432,13 @@ static int besbev_bind(struct device *dev)
 				__func__);
 		goto err;
 	}
+
+	ret = of_property_read_u32(dev->of_node, "qcom,visense-support", &val);
+
+	if (ret)
+		besbev->visense_support = 1;
+	else
+		besbev->visense_support = val;
 
 	if (besbev->speaker_present == true) {
 		/* Set all interupts as edge triggered */

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/kthread.h>
 #include <linux/notifier.h>
 #include <linux/shmem_fs.h>
+#include <linux/shrinker.h>
 
 #include "kgsl_reclaim.h"
 #include "kgsl_sharedmem.h"
@@ -258,6 +259,13 @@ static u32 kgsl_reclaim_process(struct kgsl_process_private *process,
 			continue;
 		}
 
+		/* Do not reclaim pages mapped into a VBO */
+		if (atomic_read(&valid_entry->vbo_count)) {
+			kgsl_mem_entry_put(entry);
+			next++;
+			continue;
+		}
+
 		if ((atomic_read(&process->unpinned_page_count) +
 			memdesc->page_count) > kgsl_reclaim_max_page_limit) {
 			kgsl_mem_entry_put(entry);
@@ -374,12 +382,7 @@ kgsl_reclaim_shrink_count_objects(struct shrinker *shrinker,
 }
 
 /* Shrinker callback data*/
-static struct shrinker kgsl_reclaim_shrinker = {
-	.count_objects = kgsl_reclaim_shrink_count_objects,
-	.scan_objects = kgsl_reclaim_shrink_scan_objects,
-	.seeks = DEFAULT_SEEKS,
-	.batch = 0,
-};
+static struct shrinker *kgsl_reclaim_shrinker;
 
 void kgsl_reclaim_proc_private_init(struct kgsl_process_private *process)
 {
@@ -392,20 +395,26 @@ void kgsl_reclaim_proc_private_init(struct kgsl_process_private *process)
 
 int kgsl_reclaim_init(void)
 {
-	int ret;
-
 	/* Initialize shrinker */
-	ret = register_shrinker(&kgsl_reclaim_shrinker);
-	if (ret)
-		pr_err("kgsl: reclaim: Failed to register shrinker\n");
-	else
-		INIT_WORK(&reclaim_work, kgsl_reclaim_background_work);
+	kgsl_reclaim_shrinker = shrinker_alloc(0, "kgsl-reclaim");
+	if (!kgsl_reclaim_shrinker) {
+		pr_err("kgsl: reclaim: Failed to allocate shrinker\n");
+		return -ENOMEM;
+	}
 
-	return ret;
+	kgsl_reclaim_shrinker->count_objects = kgsl_reclaim_shrink_count_objects;
+	kgsl_reclaim_shrinker->scan_objects = kgsl_reclaim_shrink_scan_objects;
+	kgsl_reclaim_shrinker->seeks = DEFAULT_SEEKS;
+	kgsl_reclaim_shrinker->batch = 0;
+
+	shrinker_register(kgsl_reclaim_shrinker);
+	INIT_WORK(&reclaim_work, kgsl_reclaim_background_work);
+
+	return 0;
 }
 
 void kgsl_reclaim_close(void)
 {
 	/* Unregister shrinker */
-	unregister_shrinker(&kgsl_reclaim_shrinker);
+	shrinker_free(kgsl_reclaim_shrinker);
 }

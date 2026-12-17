@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/of_platform.h>
@@ -706,6 +706,10 @@ int bolero_register_macro(struct device *dev, u16 macro_id,
 			priv->macro_params[macro_id].reg_wake_irq =
 						ops->reg_wake_irq;
 	}
+#ifdef OPLUS_ARCH_EXTENDS
+	//Modify for sound card register fail Qcom case05379864, CR2984760
+	mutex_lock(&priv->macro_lock);
+#endif
 	priv->num_dais += ops->num_dais;
 	priv->num_macros_registered++;
 	priv->macros_supported[macro_id] = true;
@@ -716,6 +720,10 @@ int bolero_register_macro(struct device *dev, u16 macro_id,
 		ret = bolero_copy_dais_from_macro(priv);
 		if (ret < 0) {
 			dev_err(dev, "%s: copy_dais failed\n", __func__);
+#ifdef OPLUS_ARCH_EXTENDS
+			//Modify for sound card register fail Qcom case05379864, CR2984760
+			mutex_unlock(&priv->macro_lock);
+#endif
 			return ret;
 		}
 		if (priv->macros_supported[TX_MACRO] == false) {
@@ -728,9 +736,17 @@ int bolero_register_macro(struct device *dev, u16 macro_id,
 				priv->bolero_dais, priv->num_dais);
 		if (ret < 0) {
 			dev_err(dev, "%s: register codec failed\n", __func__);
+#ifdef OPLUS_ARCH_EXTENDS
+			//Modify for sound card register fail Qcom case05379864, CR2984760
+			mutex_unlock(&priv->macro_lock);
+#endif
 			return ret;
 		}
 	}
+#ifdef OPLUS_ARCH_EXTENDS
+	//Modify for sound card register fail Qcom case05379864, CR2984760
+	mutex_unlock(&priv->macro_lock);
+#endif
 	return 0;
 }
 EXPORT_SYMBOL(bolero_register_macro);
@@ -970,7 +986,6 @@ static void bolero_ssr_disable(struct device *dev, void *data)
 		return;
 	}
 
-	bolero_cdc_notifier_call(priv, BOLERO_SLV_EVT_PA_OFF_PRE_SSR);
 	regcache_cache_only(priv->regmap, true);
 
 	mutex_lock(&priv->clk_lock);
@@ -1331,7 +1346,7 @@ static void bolero_add_child_devices(struct work_struct *work)
 				__func__);
 		}
 
-		strlcpy(plat_dev_name, node->name,
+		strscpy(plat_dev_name, node->name,
 				(BOLERO_CDC_STRING_LEN - 1));
 
 		pdev = platform_device_alloc(plat_dev_name, -1);
@@ -1441,6 +1456,10 @@ static int bolero_probe(struct platform_device *pdev)
 	priv->core_audio_vote_count = 0;
 
 	dev_set_drvdata(&pdev->dev, priv);
+#ifdef OPLUS_ARCH_EXTENDS
+	//Modify for sound card register fail Qcom case05379864, CR2984760
+	mutex_init(&priv->macro_lock);
+#endif
 	mutex_init(&priv->io_lock);
 	mutex_init(&priv->clk_lock);
 	mutex_init(&priv->vote_lock);
@@ -1472,18 +1491,21 @@ static int bolero_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int bolero_remove(struct platform_device *pdev)
+static void bolero_remove(struct platform_device *pdev)
 {
 	struct bolero_priv *priv = dev_get_drvdata(&pdev->dev);
 
 	if (!priv)
-		return -EINVAL;
+		return;
 
 	of_platform_depopulate(&pdev->dev);
+#ifdef OPLUS_ARCH_EXTENDS
+	//Modify for sound card register fail Qcom case05379864, CR2984760
+	mutex_destroy(&priv->macro_lock);
+#endif
 	mutex_destroy(&priv->io_lock);
 	mutex_destroy(&priv->clk_lock);
 	mutex_destroy(&priv->vote_lock);
-	return 0;
 }
 
 #ifdef CONFIG_PM
@@ -1523,12 +1545,24 @@ audio_vote:
 			if (__ratelimit(&rtl))
 				dev_err(dev, "%s:lpass audio hw enable failed\n",
 					__func__);
-			goto done;
+			goto core_clk_vote;
 		}
 	}
 	priv->core_audio_vote_count++;
 	trace_printk("%s: audio vote count %d\n",
 		__func__, priv->core_audio_vote_count);
+
+core_clk_vote:
+	if (priv->core_clk_vote_count == 0) {
+		ret = bolero_clk_rsc_request_clock(dev, TX_CORE_CLK,
+							TX_CORE_CLK, true);
+		if (ret < 0) {
+			dev_err_ratelimited(dev, "%s:lpass Tx core clk enable failed\n",
+				__func__);
+			goto done;
+		}
+	}
+	priv->core_clk_vote_count++;
 
 done:
 	mutex_unlock(&priv->vote_lock);
@@ -1567,6 +1601,15 @@ int bolero_runtime_suspend(struct device *dev)
 	}
 	trace_printk("%s: audio vote count %d\n",
 		__func__, priv->core_audio_vote_count);
+
+	if (--priv->core_clk_vote_count == 0) {
+		bolero_clk_rsc_request_clock(dev, TX_CORE_CLK,
+						  TX_CORE_CLK, false);
+	}
+	if (priv->core_clk_vote_count < 0)
+		priv->core_clk_vote_count = 0;
+	trace_printk("%s: core clk vote count %d\n",
+		__func__, priv->core_clk_vote_count);
 
 	mutex_unlock(&priv->vote_lock);
 	return 0;

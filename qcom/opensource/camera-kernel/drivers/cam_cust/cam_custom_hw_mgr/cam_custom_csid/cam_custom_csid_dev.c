@@ -59,8 +59,7 @@ static int cam_custom_csid_probe(struct platform_device *pdev)
 	/* get custom csid hw index */
 	of_property_read_u32(pdev->dev.of_node, "cell-index", &csid_dev_idx);
 	/* get custom csid hw information */
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev) {
 		CAM_ERR(CAM_CUSTOM,
 			"No matching table for the CUSTOM CSID HW!");

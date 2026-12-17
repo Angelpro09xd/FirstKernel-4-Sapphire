@@ -119,8 +119,7 @@ int cam_ipe_probe(struct platform_device *pdev)
 	}
 	core_info = (struct cam_ipe_device_core_info *)ipe_dev->core_info;
 
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev) {
 		CAM_DBG(CAM_ICP, "No ipe hardware info");
 		kfree(ipe_dev->core_info);

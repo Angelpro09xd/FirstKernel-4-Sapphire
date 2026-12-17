@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2021-2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -114,7 +114,7 @@ struct sde_rsc_client *sde_rsc_client_create(u32 rsc_index, char *client_name,
 		return ERR_PTR(-ENOMEM);
 
 	mutex_lock(&rsc->client_lock);
-	strlcpy(client->name, client_name, MAX_RSC_CLIENT_NAME_LEN);
+	strscpy(client->name, client_name, MAX_RSC_CLIENT_NAME_LEN);
 	client->current_state = SDE_RSC_IDLE_STATE;
 	client->rsc_index = rsc_index;
 	client->id = id;
@@ -855,6 +855,33 @@ bool sde_rsc_client_is_state_update_complete(
 	return vsync_timestamp0 != 0;
 }
 
+static int sde_rsc_hw_init(struct sde_rsc_priv *rsc)
+{
+	int ret;
+
+	ret = regulator_enable(rsc->fs);
+	if (ret) {
+		pr_err("sde rsc: fs on failed ret:%d\n", ret);
+		goto sde_rsc_fail;
+	}
+
+	rsc->sw_fs_enabled = true;
+
+	ret = sde_rsc_resource_enable(rsc);
+	if (ret < 0) {
+		pr_err("failed to enable sde rsc power resources rc:%d\n", ret);
+		goto sde_rsc_fail;
+	}
+
+	if (sde_rsc_timer_calculate(rsc, NULL, SDE_RSC_IDLE_STATE))
+		goto sde_rsc_fail;
+
+	sde_rsc_resource_disable(rsc);
+
+sde_rsc_fail:
+	return ret;
+}
+
 /**
  * sde_rsc_client_state_update() - rsc client state update
  * Video mode, cmd mode and clk state are suppoed as modes. A client need to
@@ -904,6 +931,13 @@ int sde_rsc_client_state_update(struct sde_rsc_client *caller_client,
 	pr_debug("%pS: rsc state:%d request client:%s state:%d\n",
 		__builtin_return_address(0), rsc->current_state,
 		caller_client->name, state);
+
+	/* hw init is required after hibernation */
+	if (rsc->hw_reinit && rsc->need_hwinit &&
+				state != SDE_RSC_IDLE_STATE) {
+		sde_rsc_hw_init(rsc);
+		rsc->need_hwinit = false;
+	}
 
 	/**
 	 * This can only happen if splash is active or qsync is enabled.
@@ -1720,6 +1754,9 @@ static int sde_rsc_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, rsc);
 	rsc->dev = &pdev->dev;
+	rsc->hw_reinit = of_property_read_bool(pdev->dev.of_node,
+						"qcom,sde-rsc-need-hw-reinit");
+
 	of_property_read_u32(pdev->dev.of_node, "qcom,sde-rsc-version",
 								&rsc->version);
 
@@ -1801,24 +1838,11 @@ static int sde_rsc_probe(struct platform_device *pdev)
 		goto sde_rsc_fail;
 	}
 
-	ret = regulator_enable(rsc->fs);
+	ret = sde_rsc_hw_init(rsc);
 	if (ret) {
-		pr_err("sde rsc: fs on failed ret:%d\n", ret);
+		pr_err("sde rsc: hw init failed ret:%d\n", ret);
 		goto sde_rsc_fail;
 	}
-
-	rsc->sw_fs_enabled = true;
-
-	ret = sde_rsc_resource_enable(rsc);
-	if (ret < 0) {
-		pr_err("failed to enable sde rsc power resources rc:%d\n", ret);
-		goto sde_rsc_fail;
-	}
-
-	if (sde_rsc_timer_calculate(rsc, NULL, SDE_RSC_IDLE_STATE))
-		goto sde_rsc_fail;
-
-	sde_rsc_resource_disable(rsc);
 
 	INIT_LIST_HEAD(&rsc->client_list);
 	INIT_LIST_HEAD(&rsc->event_list);
@@ -1847,12 +1871,33 @@ rsc_alloc_fail:
 	return ret;
 }
 
-static int sde_rsc_remove(struct platform_device *pdev)
+static int sde_rsc_pm_freeze_late(struct device *dev)
+{
+	struct platform_device *pdev = to_platform_device(dev);
+	struct sde_rsc_priv *rsc = platform_get_drvdata(pdev);
+	int rc;
+
+	if (!rsc->sw_fs_enabled) {
+		/* Incase fast mode is enabled, set to normal mode */
+		rc = regulator_set_mode(rsc->fs, REGULATOR_MODE_NORMAL);
+		if (rc)
+			pr_err("vdd reg normal mode set failed rc:%d\n", rc);
+	}
+
+	rsc->need_hwinit = true;
+
+	return 0;
+}
+
+static const struct dev_pm_ops sde_rsc_pm_ops = {
+	.freeze_late = sde_rsc_pm_freeze_late,
+};
+
+static void sde_rsc_remove(struct platform_device *pdev)
 {
 	struct sde_rsc_priv *rsc = platform_get_drvdata(pdev);
 
 	sde_rsc_deinit(pdev, rsc);
-	return 0;
 }
 
 static int sde_rsc_rpmh_probe(struct platform_device *pdev)
@@ -1873,14 +1918,20 @@ static int sde_rsc_rpmh_probe(struct platform_device *pdev)
 	return 0;
 }
 
+#if (KERNEL_VERSION(6, 10, 0) <= LINUX_VERSION_CODE)
+void sde_rsc_rpmh_remove(struct platform_device *pdev)
+#else
 int sde_rsc_rpmh_remove(struct platform_device *pdev)
+#endif
 {
 	int i;
 
 	for (i = 0; i < MAX_RSC_COUNT; i++)
 		rpmh_dev[i] = NULL;
 
+#if (KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE)
 	return 0;
+#endif
 }
 
 static const struct of_device_id dt_match[] = {
@@ -1894,6 +1945,7 @@ static struct platform_driver sde_rsc_platform_driver = {
 	.driver     = {
 		.name   = "sde_rsc",
 		.of_match_table = dt_match,
+		.pm     = &sde_rsc_pm_ops,
 		.suppress_bind_attrs = true,
 	},
 };

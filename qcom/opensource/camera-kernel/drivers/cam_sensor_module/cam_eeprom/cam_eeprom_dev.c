@@ -9,6 +9,223 @@
 #include "cam_eeprom_core.h"
 #include "cam_debug_util.h"
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include "gc6133.h"
+#include "sc080cs.h"
+#include "cam_compat.h"
+static bool gProbe_done;
+
+static int    qvga_state = 0;
+static int    qvga_isOpen = 0;
+static int    qvga_isCreat = 0;
+static int    qvga_sensor = -1;
+static struct platform_device* pdev_qvga[QVGA_NUM];
+static struct platform_device *pdev_qvga_data = NULL;
+
+static ssize_t get_qvga_name(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    if (qvga_sensor == QVGA_GC6133) {
+        return (qvga_get_name_gc6133(1, buf));
+    } else if (qvga_sensor == QVGA_SC080CS) {
+        return (qvga_get_name_sc080cs(1, buf));
+    } else {
+        CAM_ERR(CAM_EEPROM, "torch:get name fail\n");
+        return -1;
+    }
+}
+
+static ssize_t show_qvga_lux_data(struct device *dev, struct device_attribute *attr, char *buf)
+{
+    struct cam_eeprom_ctrl_t       *e_ctrl = NULL;
+    uint32_t data = 0;
+
+    if (NULL == pdev_qvga_data) {
+        return -1;
+    }
+
+    e_ctrl = platform_get_drvdata(pdev_qvga_data);
+    if(qvga_sensor == QVGA_GC6133) {
+        data = get_qvga_lux_data_gc6133(e_ctrl);
+    } else if(qvga_sensor == QVGA_SC080CS) {
+        data = get_qvga_lux_data_sc080cs(e_ctrl);
+    } else {
+        CAM_ERR(CAM_EEPROM, "torch:get data fail\n");
+    }
+    CAM_INFO(CAM_EEPROM, "torch:get data= %d\n", data);
+    return sprintf(buf, "%d\n", data);
+}
+
+static int qvga_probe(void)
+{
+    struct cam_eeprom_ctrl_t       *e_ctrl = NULL;
+    struct cam_eeprom_soc_private  *soc_private;
+    struct cam_sensor_power_ctrl_t *power_info;
+    uint32_t                       chipid;
+    uint32_t                       i;
+
+    qvga_sensor = -1;
+
+    for (i = 0; i < QVGA_NUM; i++)
+    {
+        if (QVGA_GC6133 == i)
+        {
+            e_ctrl = platform_get_drvdata(pdev_qvga[QVGA_GC6133]);
+            soc_private = (struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
+            power_info = &soc_private->power_info;
+            cam_eeprom_power_up(e_ctrl, &soc_private->power_info);
+            camera_io_dev_read(&e_ctrl->io_master_info,QVGA_GC6133_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_BYTE,CAMERA_SENSOR_I2C_TYPE_BYTE);
+            cam_eeprom_power_down(e_ctrl);
+            if(chipid == QVGA_GC6133_ID) {
+                qvga_sensor = QVGA_GC6133;
+                pdev_qvga_data = pdev_qvga[QVGA_GC6133];
+                CAM_INFO(CAM_EEPROM, "QVGA gc6133 probesuccessfully 0x%x",chipid);
+                break;
+            }
+            else
+            {
+                CAM_ERR(CAM_EEPROM, "invaild qvga gc6133 sensor id: 0x%x", chipid);
+            }
+        } else if (QVGA_SC080CS == i) {
+            e_ctrl = platform_get_drvdata(pdev_qvga[QVGA_SC080CS]);
+            soc_private = (struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
+            power_info = &soc_private->power_info;
+            cam_eeprom_power_up(e_ctrl, &soc_private->power_info);
+            camera_io_dev_read(&e_ctrl->io_master_info,QVGA_SC080CS_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_WORD,CAMERA_SENSOR_I2C_TYPE_WORD);
+            cam_eeprom_power_down(e_ctrl);
+            if(chipid == QVGA_SC080CS_ID){
+                qvga_sensor = QVGA_SC080CS;
+                pdev_qvga_data = pdev_qvga[QVGA_SC080CS];
+                CAM_INFO(CAM_EEPROM, "QVGA sc080cs probesuccessfully 0x%x",chipid);
+                break;
+            }
+            else
+            {
+                CAM_ERR(CAM_EEPROM, "invaild qvga sc080cs sensor id: 0x%x", chipid);
+            }
+        }
+    }
+
+    if (qvga_sensor < 0 || qvga_sensor > QVGA_NUM)
+    {
+        CAM_ERR(CAM_EEPROM, "invaild qvga index: %d", qvga_sensor);
+        return  -1;
+    }
+
+    return 0;
+}
+
+static ssize_t store_qvga_opt(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+{
+    struct cam_eeprom_ctrl_t       *e_ctrl = NULL;
+    struct cam_eeprom_soc_private  *soc_private;
+    struct cam_sensor_power_ctrl_t *power_info;
+    uint32_t chipid = 0;
+
+    qvga_state = simple_strtol(buf, NULL, 10);
+    CAM_DBG(CAM_EEPROM, "torch:set qvga_state= %d, qvga_isOpen= %d\n", qvga_state, qvga_isOpen);
+    if (QVGA_PROBE == qvga_state)
+    {
+        if (qvga_probe())
+        {
+            CAM_ERR(CAM_EEPROM, "qvga probe fail");
+        }
+        return count;
+    }
+
+    if (NULL == pdev_qvga_data) {
+        return -1;
+    }
+
+    e_ctrl = platform_get_drvdata(pdev_qvga_data);
+
+    soc_private = (struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
+    power_info = &soc_private->power_info;
+    if(qvga_sensor == QVGA_GC6133)
+    {
+        switch(qvga_state){
+            case QVGA_OPEN:
+                if(0 == qvga_isOpen){
+                    qvga_isOpen = 1;
+                    cam_eeprom_power_up(e_ctrl, power_info);
+                    camera_io_dev_read(&e_ctrl->io_master_info,QVGA_GC6133_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_BYTE,CAMERA_SENSOR_I2C_TYPE_BYTE);
+                    qvga_hw_on_reset_gc6133(e_ctrl);
+                    init_qvga_setting_gc6133(e_ctrl);
+                    CAM_INFO(CAM_EEPROM, "read chipid 0x%x",chipid);
+                } else {
+                    CAM_WARN(CAM_EEPROM, "QVGA power on repeatedly!");
+                }
+                break;
+            case QVGA_CLOSE:
+            default:
+                if(1 == qvga_isOpen){
+                    qvga_isOpen = 0;
+                    qvga_hw_off_reset_gc6133(e_ctrl);
+                    cam_eeprom_power_down(e_ctrl);
+                } else {
+                    CAM_WARN(CAM_EEPROM, "QVGA power down repeatedly!");
+                }
+                break;
+        }
+    }
+    else if(qvga_sensor == QVGA_SC080CS)
+    {
+        switch(qvga_state){
+            case QVGA_OPEN:
+                if(0 == qvga_isOpen){
+                    qvga_isOpen = 1;
+                    cam_eeprom_power_up(e_ctrl, power_info);
+                    camera_io_dev_read(&e_ctrl->io_master_info,QVGA_SC080CS_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_WORD,CAMERA_SENSOR_I2C_TYPE_WORD);
+                    init_qvga_settinit_qvga_sc080cs(e_ctrl);
+                    CAM_INFO(CAM_EEPROM, "read chipid 0x%x",chipid);
+                } else {
+                    CAM_WARN(CAM_EEPROM, "QVGA power on repeatedly!");
+                }
+                break;
+            case QVGA_CLOSE:
+            default:
+                if(1 == qvga_isOpen){
+                    qvga_isOpen = 0;
+                    cam_eeprom_power_down(e_ctrl);
+                } else {
+                    CAM_WARN(CAM_EEPROM, "QVGA power down repeatedly!");
+                }
+                break;
+        }
+    } else {
+        CAM_ERR(CAM_EEPROM, "qvga error\n");
+    }
+    return count;
+}
+
+static DEVICE_ATTR(rear_qvga, 0664, show_qvga_lux_data, store_qvga_opt);
+static DEVICE_ATTR(cam_name, 0444, get_qvga_name, NULL);
+
+static void cam_qvga_creat(void)
+{
+	static struct class *qvga_class;
+	static struct device *qvga_device;
+
+	qvga_class = class_create("qvga");   ///sys/class/qvga
+	if (IS_ERR(qvga_class)) {
+		CAM_ERR(CAM_EEPROM, "qvga Unable to create class, err = %d\n",
+			(int)PTR_ERR(qvga_class));
+		return ;
+	}
+	qvga_device =
+		device_create(qvga_class, NULL, MKDEV(0,3), NULL, QVGA_DEVNAME);  ///sys/class/qvga/qvga/
+	if (NULL == qvga_device) {
+		CAM_ERR(CAM_EEPROM, "qvga device_create fail ~");
+	}
+	if (device_create_file(qvga_device,&dev_attr_rear_qvga)) { ///sys/class/qvga/qvga/rear_qvga
+		CAM_ERR(CAM_EEPROM, "qvga device_create_file fail!\n");
+	}
+	if (device_create_file(qvga_device,&dev_attr_cam_name)) { ///sys/class/qvga/qvga/cam_name
+		CAM_ERR(CAM_EEPROM, "qvga device_create_file fail!\n");
+	}
+	return;
+}
+#endif /* OPLUS_FEATURE_CAMERA_COMMON */
+
 static long cam_eeprom_subdev_ioctl(struct v4l2_subdev *sd,
 	unsigned int cmd, void *arg)
 {
@@ -136,7 +353,7 @@ static int cam_eeprom_init_subdev(struct cam_eeprom_ctrl_t *e_ctrl)
 
 	e_ctrl->v4l2_dev_str.internal_ops = &cam_eeprom_internal_ops;
 	e_ctrl->v4l2_dev_str.ops = &cam_eeprom_subdev_ops;
-	strlcpy(e_ctrl->device_name, CAM_EEPROM_NAME,
+	strscpy(e_ctrl->device_name, CAM_EEPROM_NAME,
 		sizeof(e_ctrl->device_name));
 	e_ctrl->v4l2_dev_str.name = e_ctrl->device_name;
 	e_ctrl->v4l2_dev_str.sd_flags =
@@ -151,8 +368,7 @@ static int cam_eeprom_init_subdev(struct cam_eeprom_ctrl_t *e_ctrl)
 	return rc;
 }
 
-static int cam_eeprom_i2c_driver_probe(struct i2c_client *client,
-	 const struct i2c_device_id *id)
+static int cam_eeprom_i2c_driver_probe(struct i2c_client *client)
 {
 	int                             rc = 0;
 	struct cam_eeprom_ctrl_t       *e_ctrl = NULL;
@@ -227,7 +443,7 @@ probe_failure:
 	return rc;
 }
 
-static int cam_eeprom_i2c_driver_remove(struct i2c_client *client)
+static void cam_eeprom_i2c_driver_remove(struct i2c_client *client)
 {
 	int                             i;
 	struct v4l2_subdev             *sd = i2c_get_clientdata(client);
@@ -237,20 +453,20 @@ static int cam_eeprom_i2c_driver_remove(struct i2c_client *client)
 
 	if (!sd) {
 		CAM_ERR(CAM_EEPROM, "Subdevice is NULL");
-		return -EINVAL;
+		return;
 	}
 
 	e_ctrl = (struct cam_eeprom_ctrl_t *)v4l2_get_subdevdata(sd);
 	if (!e_ctrl) {
 		CAM_ERR(CAM_EEPROM, "eeprom device is NULL");
-		return -EINVAL;
+		return;
 	}
 
 	soc_private =
 		(struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
 	if (!soc_private) {
 		CAM_ERR(CAM_EEPROM, "soc_info.soc_private is NULL");
-		return -EINVAL;
+		return;
 	}
 
 	CAM_INFO(CAM_EEPROM, "i2c driver remove invoked");
@@ -267,7 +483,7 @@ static int cam_eeprom_i2c_driver_remove(struct i2c_client *client)
 	v4l2_set_subdevdata(&e_ctrl->v4l2_dev_str.sd, NULL);
 	kfree(e_ctrl);
 
-	return 0;
+	return;
 }
 
 static int cam_eeprom_spi_setup(struct spi_device *spi)
@@ -365,7 +581,7 @@ static int cam_eeprom_spi_driver_probe(struct spi_device *spi)
 	return cam_eeprom_spi_setup(spi);
 }
 
-static int cam_eeprom_spi_driver_remove(struct spi_device *sdev)
+static void cam_eeprom_spi_driver_remove(struct spi_device *sdev)
 {
 	int                             i;
 	struct v4l2_subdev             *sd = spi_get_drvdata(sdev);
@@ -375,13 +591,13 @@ static int cam_eeprom_spi_driver_remove(struct spi_device *sdev)
 
 	if (!sd) {
 		CAM_ERR(CAM_EEPROM, "Subdevice is NULL");
-		return -EINVAL;
+		return;
 	}
 
 	e_ctrl = (struct cam_eeprom_ctrl_t *)v4l2_get_subdevdata(sd);
 	if (!e_ctrl) {
 		CAM_ERR(CAM_EEPROM, "eeprom device is NULL");
-		return -EINVAL;
+		return;
 	}
 
 	soc_info = &e_ctrl->soc_info;
@@ -406,7 +622,7 @@ static int cam_eeprom_spi_driver_remove(struct spi_device *sdev)
 	v4l2_set_subdevdata(&e_ctrl->v4l2_dev_str.sd, NULL);
 	kfree(e_ctrl);
 
-	return 0;
+	return;
 }
 
 static int32_t cam_eeprom_platform_driver_probe(
@@ -470,6 +686,25 @@ static int32_t cam_eeprom_platform_driver_probe(
 	platform_set_drvdata(pdev, e_ctrl);
 	e_ctrl->cam_eeprom_state = CAM_EEPROM_INIT;
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	if (soc_private->i2c_info.slave_addr == QVGA_GC6133_SLAVE_ADDR) {
+		if (!qvga_isCreat) {
+			cam_qvga_creat();
+			qvga_isCreat = 1;
+			CAM_INFO(CAM_EEPROM, "qvga Component bound successfully");
+		}
+		pdev_qvga[QVGA_GC6133] = pdev;
+	} else if (soc_private->i2c_info.slave_addr == QVGA_SC080CS_SLAVE_ADDR) {
+		if (!qvga_isCreat) {
+			cam_qvga_creat();
+			qvga_isCreat = 1;
+			CAM_INFO(CAM_EEPROM, "qvga Component bound successfully");
+		}
+		pdev_qvga[QVGA_SC080CS] = pdev;
+    }
+	gProbe_done = true;
+#endif
+
 	return rc;
 free_soc:
 	kfree(soc_private);
@@ -481,7 +716,7 @@ free_e_ctrl:
 	return rc;
 }
 
-static int cam_eeprom_platform_driver_remove(struct platform_device *pdev)
+static void cam_eeprom_platform_driver_remove(struct platform_device *pdev)
 {
 	int                        i;
 	struct cam_eeprom_ctrl_t  *e_ctrl;
@@ -490,7 +725,7 @@ static int cam_eeprom_platform_driver_remove(struct platform_device *pdev)
 	e_ctrl = platform_get_drvdata(pdev);
 	if (!e_ctrl) {
 		CAM_ERR(CAM_EEPROM, "eeprom device is NULL");
-		return -EINVAL;
+		return;
 	}
 
 	CAM_INFO(CAM_EEPROM, "Platform driver remove invoked");
@@ -510,7 +745,7 @@ static int cam_eeprom_platform_driver_remove(struct platform_device *pdev)
 	v4l2_set_subdevdata(&e_ctrl->v4l2_dev_str.sd, NULL);
 	kfree(e_ctrl);
 
-	return 0;
+	return;
 }
 
 static const struct of_device_id cam_eeprom_dt_match[] = {
@@ -559,6 +794,11 @@ int cam_eeprom_driver_init(void)
 {
 	int rc = 0;
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	void *drv_ptr = NULL;
+	gProbe_done = false;
+#endif
+
 	rc = platform_driver_register(&cam_eeprom_platform_driver);
 	if (rc < 0) {
 		CAM_ERR(CAM_EEPROM, "platform_driver_register failed rc = %d",
@@ -577,6 +817,14 @@ int cam_eeprom_driver_init(void)
 		CAM_ERR(CAM_EEPROM, "i2c_add_driver failed rc = %d", rc);
 		return rc;
 	}
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	if (gProbe_done == false) {
+		CAM_ERR(CAM_SENSOR, "%s deferred probe", cam_eeprom_platform_driver.driver.name);
+		drv_ptr = (void*)&(cam_eeprom_platform_driver.driver);
+		dev_defer_supplier_debug(drv_ptr);
+	}
+#endif
 
 	return rc;
 }

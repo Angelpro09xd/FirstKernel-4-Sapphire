@@ -84,9 +84,9 @@
 #if !defined(MSM_IPA_TESTS) && !defined(FEATURE_IPA_ANDROID)
 #ifdef USE_GLIB
 #include <glib.h>
-#define strlcpy g_strlcpy
+#define strscpy g_strlcpy
 #else
-size_t strlcpy(char* dst, const char* src, size_t size);
+size_t strscpy(char* dst, const char* src, size_t size);
 #endif
 #endif
 

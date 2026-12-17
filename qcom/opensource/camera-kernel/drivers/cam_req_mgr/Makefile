@@ -4,6 +4,9 @@ ccflags-y += -I$(srctree)/techpack/camera/drivers/cam_core
 ccflags-y += -I$(srctree)/techpack/camera/drivers/cam_smmu/
 ccflags-y += -I$(srctree)/techpack/camera/drivers/cam_utils
 ccflags-y += -I$(srctree)/include/
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+ccflags-y += -I$(srctree)/oplus/drivers/cam_sensor_module/cam_utils
+#endif
 ccflags-y += -I$(srctree)/
 
 obj-$(CONFIG_SPECTRA_CAMERA) += cam_req_mgr_core.o\

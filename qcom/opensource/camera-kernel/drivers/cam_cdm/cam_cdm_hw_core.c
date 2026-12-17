@@ -860,6 +860,7 @@ static int cam_hw_cdm_arb_submit_bl(struct cam_hw_info *cdm_hw,
 			"CDM hw bl write failed tag=%d",
 			core->bl_fifo[fifo_idx].bl_tag -
 			1);
+			cam_mem_put_cpu_buf(cdm_cmd->cmd[i].bl_addr.mem_handle);
 			list_del_init(&node->entry);
 			kfree(node);
 			return -EIO;
@@ -871,11 +872,12 @@ static int cam_hw_cdm_arb_submit_bl(struct cam_hw_info *cdm_hw,
 			"CDM hw commit failed tag=%d",
 			core->bl_fifo[fifo_idx].bl_tag -
 			1);
+			cam_mem_put_cpu_buf(cdm_cmd->cmd[i].bl_addr.mem_handle);
 			list_del_init(&node->entry);
 			kfree(node);
 			return -EIO;
 	}
-
+	cam_mem_put_cpu_buf(cdm_cmd->cmd[i].bl_addr.mem_handle);
 	return 0;
 }
 
@@ -1204,7 +1206,7 @@ static void cam_hw_cdm_work(struct work_struct *work)
 
 	payload = container_of(work, struct cam_cdm_work_payload, work);
 	if (!payload) {
-		CAM_ERR(CAM_CDM, "NULL payload");
+		CAM_DBG(CAM_CDM, "NULL payload");
 		return;
 	}
 
@@ -1361,6 +1363,12 @@ static void cam_hw_cdm_work(struct work_struct *work)
 				CAM_CDM_IRQ_STATUS_ERROR_INV_CMD_MASK))
 			clear_bit(CAM_CDM_ERROR_HW_STATUS,
 				&core->cdm_status);
+	} else {
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+		CAM_DBG(CAM_CDM, "NULL payload");
+#else
+		CAM_DBG(CAM_CDM, "NULL payload");
+#endif
 	}
 	kfree(payload);
 	payload = NULL;
@@ -1675,6 +1683,7 @@ int cam_hw_cdm_handle_error_info(
 
 	/* First pause CDM, If it fails still proceed to dump debug info */
 	cam_hw_cdm_pause_core(cdm_hw, true);
+	usleep_range(1000, 1010);
 
 	rc = cam_cdm_read_hw_reg(cdm_hw,
 			cdm_core->offsets->cmn_reg->current_bl_len,
@@ -2134,7 +2143,7 @@ int cam_hw_cdm_probe(struct platform_device *pdev)
 
 		init_completion(&cdm_core->bl_fifo[i].bl_complete);
 
-		len = strlcpy(work_q_name, cdm_core->name,
+		len = strscpy(work_q_name, cdm_core->name,
 				sizeof(cdm_core->name));
 		snprintf(work_q_name + len, sizeof(work_q_name) - len, "%d", i);
 		cdm_core->bl_fifo[i].work_queue = alloc_workqueue(work_q_name,
@@ -2160,7 +2169,7 @@ int cam_hw_cdm_probe(struct platform_device *pdev)
 	cpas_parms.cell_index = cdm_hw->soc_info.index;
 	cpas_parms.dev = &pdev->dev;
 	cpas_parms.userdata = cdm_hw_intf;
-	strlcpy(cpas_parms.identifier, cdm_hw->soc_info.label_name,
+	strscpy(cpas_parms.identifier, cdm_hw->soc_info.label_name,
 		CAM_HW_IDENTIFIER_LENGTH);
 	rc = cam_cpas_register_client(&cpas_parms);
 	if (rc) {
@@ -2294,7 +2303,7 @@ release_mem:
 	return rc;
 }
 
-int cam_hw_cdm_remove(struct platform_device *pdev)
+void cam_hw_cdm_remove(struct platform_device *pdev)
 {
 	int rc = -EBUSY, i;
 	struct cam_hw_info *cdm_hw = NULL;
@@ -2304,7 +2313,7 @@ int cam_hw_cdm_remove(struct platform_device *pdev)
 	cdm_hw_intf = platform_get_drvdata(pdev);
 	if (!cdm_hw_intf) {
 		CAM_ERR(CAM_CDM, "Failed to get dev private data");
-		return rc;
+		return;
 	}
 
 	cdm_hw = cdm_hw_intf->hw_priv;
@@ -2312,7 +2321,7 @@ int cam_hw_cdm_remove(struct platform_device *pdev)
 		CAM_ERR(CAM_CDM,
 			"Failed to get hw private data for type=%d idx=%d",
 			cdm_hw_intf->hw_type, cdm_hw_intf->hw_idx);
-		return rc;
+		return;
 	}
 
 	cdm_core = cdm_hw->core_info;
@@ -2320,26 +2329,26 @@ int cam_hw_cdm_remove(struct platform_device *pdev)
 		CAM_ERR(CAM_CDM,
 			"Failed to get hw core data for type=%d idx=%d",
 			cdm_hw_intf->hw_type, cdm_hw_intf->hw_idx);
-		return rc;
+		return;
 	}
 
 	if (cdm_hw->open_count != 0) {
 		CAM_ERR(CAM_CDM, "Hw open count invalid type=%d idx=%d cnt=%d",
 			cdm_hw_intf->hw_type, cdm_hw_intf->hw_idx,
 			cdm_hw->open_count);
-		return rc;
+		return;
 	}
 
 	rc = cam_hw_cdm_deinit(cdm_hw, NULL, 0);
 	if (rc) {
 		CAM_ERR(CAM_CDM, "Deinit failed for hw");
-		return rc;
+		return;
 	}
 
 	rc = cam_cpas_unregister_client(cdm_core->cpas_handle);
 	if (rc) {
 		CAM_ERR(CAM_CDM, "CPAS unregister failed");
-		return rc;
+		return;
 	}
 
 	if (cam_soc_util_release_platform_resource(&cdm_hw->soc_info))
@@ -2365,7 +2374,7 @@ int cam_hw_cdm_remove(struct platform_device *pdev)
 	kfree(cdm_hw);
 	cdm_hw = NULL;
 
-	return 0;
+	return;
 }
 
 static struct platform_driver cam_hw_cdm_driver = {
@@ -2381,6 +2390,7 @@ static struct platform_driver cam_hw_cdm_driver = {
 
 int cam_hw_cdm_init_module(void)
 {
+	CAM_ERR(CAM_CDM, "swami cam_hw_cdm_init_module");
 	return platform_driver_register(&cam_hw_cdm_driver);
 }
 

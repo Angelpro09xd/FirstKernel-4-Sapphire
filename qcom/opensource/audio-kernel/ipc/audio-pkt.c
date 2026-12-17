@@ -1,5 +1,5 @@
 /* Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -34,16 +34,36 @@
 #ifdef CONFIG_AUTO_AMS
 #include <dsp/ams.h>
 #endif
+
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+#include "feedback/oplus_audio_kernel_fb.h"
+#ifdef dev_err
+#undef dev_err
+#define dev_err dev_err_fb_fatal_delay
+#endif
+#endif /*CONFIG_OPLUS_FEATURE_MM_FEEDBACK*/
+
 /* Define IPC Logging Macros */
 #define AUDIO_PKT_IPC_LOG_PAGE_CNT 2
 static void *audio_pkt_ilctxt;
 
 static int audio_pkt_debug_mask;
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for implement backup buffers queue for skb allocation. CR3958702 */
+static struct sk_buff_head audio_pkt_backup_buffers;
+static struct work_struct audio_pkt_skb_backup_work;
+#endif /* OPLUS_ARCH_EXTENDS */
 module_param_named(debug_mask, audio_pkt_debug_mask, int, 0664);
 
 #define APM_CMD_SHARED_MEM_MAP_REGIONS		0x0100100C
 #define APM_CMD_SHARED_SATELLITE_MEM_MAP_REGIONS	0x01001026
 #define APM_MEMORY_MAP_BIT_MASK_IS_OFFSET_MODE	0x00000004UL
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for implement backup buffers queue for skb allocation. CR3958702 */
+#define AUDIO_PKT_BUF_SIZE SZ_4K
+#define AUDIO_PKT_BACKUP_BUFFERS_NUM 10
+#endif /* OPLUS_ARCH_EXTENDS */
+
 enum {
 	AUDIO_PKT_INFO = 1U << 0,
 };
@@ -489,7 +509,7 @@ ssize_t audio_pkt_write(struct file *file, const char __user *buf,
 	struct audio_pkt_device *audpkt_dev = NULL;
 	struct gpr_hdr *audpkt_hdr = NULL;
 	void *kbuf;
-	int ret;
+	int ret = 0;
 #ifdef CONFIG_AUTO_AMS
 	dsp_ams_cmd_mem_map_t *mmap_pld = NULL;
 	dsp_ams_cmd_set_param_t *setp_pld = NULL;
@@ -621,7 +641,11 @@ ssize_t audio_pkt_write(struct file *file, const char __user *buf,
 		mutex_unlock(&audpkt_dev->lock);
 		goto free_kbuf;
 	}
-	ret = gpr_send_pkt(ap_priv->adev,(struct gpr_pkt *) kbuf);
+	if (gpr_get_q6_state() != GPR_SUBSYS_DOWN)
+		ret = gpr_send_pkt(ap_priv->adev, (struct gpr_pkt *) kbuf);
+	else
+		AUDIO_PKT_ERR("q6 is down\n");
+
 	if (ret < 0) {
 		AUDIO_PKT_ERR("APR Send Packet Failed ret -%d\n", ret);
 		if (ret == -ECONNRESET)
@@ -675,7 +699,33 @@ static const struct file_operations audio_pkt_fops = {
 	.write = audio_pkt_write,
 	.poll = audio_pkt_poll,
 };
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for implement backup buffers queue for skb allocation. CR3958702 */
+static void audio_pkt_alloc_backup(struct work_struct *work)
+{
+	struct sk_buff *skb;
 
+	AUDIO_PKT_INFO("%s: size of backup buffers queue %d\n",
+		__func__, skb_queue_len(&audio_pkt_backup_buffers));
+	while (skb_queue_len(&audio_pkt_backup_buffers) < AUDIO_PKT_BACKUP_BUFFERS_NUM) {
+		skb = alloc_skb(AUDIO_PKT_BUF_SIZE, GFP_ATOMIC);
+		if (!skb) {
+			AUDIO_PKT_ERR("%s: failed, size of bkp buffers queue %d\n", __func__,
+				skb_queue_len(&audio_pkt_backup_buffers));
+			break;
+		}
+		skb_queue_tail(&audio_pkt_backup_buffers, skb);
+	}
+}
+
+static struct sk_buff *audio_pkt_get_backup(void)
+{
+	struct sk_buff *buf = skb_dequeue(&audio_pkt_backup_buffers);
+
+	queue_work(system_unbound_wq, &audio_pkt_skb_backup_work);
+	return buf;
+}
+#endif /* OPLUS_ARCH_EXTENDS */
 /**
  * audio_pkt_srvc_callback() - Callback from gpr driver
  * adev:	pointer to the gpr device of this audio packet device
@@ -700,8 +750,22 @@ static int audio_pkt_srvc_callback(struct gpr_device *adev,
 		__func__,hdr_size, pkt_size);
 
 	skb = alloc_skb(pkt_size, GFP_ATOMIC);
-	if (!skb)
+	if (!skb) {
+#ifndef OPLUS_ARCH_EXTENDS
+/* Add for implement backup buffers queue for skb allocation. CR3958702 */
+		dev_err(&adev->dev, "%s: alloc_skb failed, pkt_size = 0x%x\n",
+			__func__, pkt_size);
 		return -ENOMEM;
+#else /* OPLUS_ARCH_EXTENDS */
+		dev_info(&adev->dev, "%s: alloc_skb failed pkt_size %d\n", __func__, pkt_size);
+		skb = audio_pkt_get_backup();
+		if (!skb) {
+			dev_err(&adev->dev, "%s: get backup skb buffers failed\n",
+					__func__);
+			return -ENOMEM;
+		}
+#endif /* OPLUS_ARCH_EXTENDS */
+	}
 
 	skb_put_data(skb, data, pkt_size);
 
@@ -855,7 +919,7 @@ static int audio_pkt_platform_driver_probe(struct platform_device *pdev)
 			AUDIO_PKT_ERR("alloc_chrdev_region failed ret:%d\n", ret);
 			goto err_chrdev;
 	}
-	audpkt_dev[0].audio_pkt_class = class_create(THIS_MODULE, aud_drv_name);
+	audpkt_dev[0].audio_pkt_class = class_create(aud_drv_name);
 	if (IS_ERR(audpkt_dev[0].audio_pkt_class)) {
 		ret = PTR_ERR(audpkt_dev[0].audio_pkt_class);
 		AUDIO_PKT_ERR("class_create failed ret:%ld\n",
@@ -882,8 +946,8 @@ static int audio_pkt_platform_driver_probe(struct platform_device *pdev)
 					PTR_ERR(audpkt_dev[i].dev));
 			goto err_device;
 		}
-		strlcpy(audpkt_dev[i].dev_name, audpkt_drv_name[i], strlen(audpkt_drv_name[i])+1);
-		strlcpy(audpkt_dev[i].ch_name, channel_name[i], strlen(channel_name[i])+1);
+		strscpy(audpkt_dev[i].dev_name, audpkt_drv_name[i], strlen(audpkt_drv_name[i])+1);
+		strscpy(audpkt_dev[i].ch_name, channel_name[i], strlen(channel_name[i])+1);
 		dev_set_name(audpkt_dev[i].dev, audpkt_dev[i].dev_name);
 
 		mutex_init(&audpkt_dev[i].lock);
@@ -903,6 +967,12 @@ static int audio_pkt_platform_driver_probe(struct platform_device *pdev)
 			goto free_dev;
 		}
 	}
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for implement backup buffers queue for skb allocation. CR3958702 */
+	skb_queue_head_init(&audio_pkt_backup_buffers);
+	INIT_WORK(&audio_pkt_skb_backup_work, audio_pkt_alloc_backup);
+	queue_work(system_unbound_wq, &audio_pkt_skb_backup_work);
+#endif /* OPLUS_ARCH_EXTENDS */
 	ret = audio_pkt_plaform_driver_register_gpr(pdev, audpkt_dev);
 	if (ret < 0) {
 		dev_err(&pdev->dev, "%s: Failed to register with gpr, err = %d\n",
@@ -938,7 +1008,7 @@ done:
  * This function is called when the underlying device tree driver
  * removes a platform device, mapped to a Audio packet device.
  */
-static int audio_pkt_platform_driver_remove(struct platform_device *adev)
+static void audio_pkt_platform_driver_remove(struct platform_device *adev)
 {
 	struct audio_pkt_priv *ap_priv = platform_get_drvdata(adev);
 	struct audio_pkt_device *audpkt_dev = ap_priv->ap_dev;
@@ -957,10 +1027,13 @@ static int audio_pkt_platform_driver_remove(struct platform_device *adev)
 		unregister_chrdev_region(MAJOR(audpkt_dev[0].audio_pkt_major),
 					DEV_MAX_NUM);
 	}
-
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for implement backup buffers queue for skb allocation. CR3958702 */
+	//of_platform_depopulate(&adev->dev);
+	cancel_work_sync(&audio_pkt_skb_backup_work);
+	skb_queue_purge(&audio_pkt_backup_buffers);
+#endif /* OPLUS_ARCH_EXTENDS */
 	AUDIO_PKT_INFO("Audio Packet Port Driver Removed\n");
-
-	return 0;
 
 }
 

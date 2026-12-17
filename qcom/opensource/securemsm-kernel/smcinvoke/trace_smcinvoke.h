@@ -298,7 +298,7 @@ TRACE_EVENT(process_log_info,
 		__field(uint32_t,	tzhandle)
 	),
 	TP_fast_assign(
-		__assign_str(str, buf);
+		__assign_str(str);
 		__entry->context_type	= context_type;
 		__entry->tzhandle	= tzhandle;
 	),
@@ -352,8 +352,8 @@ TRACE_EVENT(status,
 		__string(str2,	status)
 	),
 	TP_fast_assign(
-		__assign_str(str,	func);
-		__assign_str(str2,	status);
+		__assign_str(str);
+		__assign_str(str2);
 	),
 	TP_printk("%s status=%s", __get_str(str), __get_str(str2))
 );
@@ -489,7 +489,7 @@ TRACE_EVENT(smcinvoke_release,
 #endif /* _TRACE_SMCINVOKE_H */
 
 #undef TRACE_INCLUDE_PATH
-#define TRACE_INCLUDE_PATH ../../../sapphire-modules/qcom/opensource/securemsm-kernel/smcinvoke
+#define TRACE_INCLUDE_PATH .
 
 #undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE trace_smcinvoke

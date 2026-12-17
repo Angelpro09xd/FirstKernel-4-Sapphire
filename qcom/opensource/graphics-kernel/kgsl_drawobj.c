@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 /*
@@ -144,7 +144,7 @@ void kgsl_dump_syncpoints(struct kgsl_device *device,
 static void syncobj_timer(struct timer_list *t)
 {
 	struct kgsl_device *device;
-	struct kgsl_drawobj_sync *syncobj = from_timer(syncobj, t, timer);
+	struct kgsl_drawobj_sync *syncobj = timer_container_of(syncobj, t, timer);
 	struct kgsl_drawobj *drawobj;
 	struct kgsl_drawobj_sync_event *event;
 	unsigned int i;
@@ -203,8 +203,19 @@ static void syncobj_timer(struct timer_list *t)
 					&fence->flags);
 			const char *str = NULL;
 
-			if (fence->ops->signaled && fence->ops->signaled(fence))
-				retired = true;
+		if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags) ||
+		    (rcu_access_pointer(fence->ops) &&
+		     ({
+			const struct dma_fence_ops *ops;
+			bool ret;
+
+			rcu_read_lock();
+			ops = rcu_dereference(fence->ops);
+			ret = ops && ops->signaled && ops->signaled(fence);
+			rcu_read_unlock();
+			ret;
+		     })))
+			retired = true;
 
 			if (!retired)
 				str = "not retired";
@@ -249,7 +260,7 @@ static bool drawobj_sync_expire(struct kgsl_device *device,
 	 * for dispatch
 	 */
 	if (!kgsl_drawobj_events_pending(event->syncobj)) {
-		del_timer(&syncobj->timer);
+		timer_delete(&syncobj->timer);
 
 		if (device->ftbl->drawctxt_sched)
 			device->ftbl->drawctxt_sched(device,
@@ -305,9 +316,11 @@ static void trace_syncpoint_timeline_fence(struct kgsl_drawobj_sync *syncobj,
 	for (i = 0; i < num_fences; i++) {
 		char fence_name[KGSL_FENCE_NAME_LEN];
 
+		rcu_read_lock();
 		snprintf(fence_name, sizeof(fence_name), "%s:%llu",
-			fences[i]->ops->get_timeline_name(fences[i]),
+			dma_fence_timeline_name(fences[i]),
 			fences[i]->seqno);
+		rcu_read_unlock();
 		if (expire) {
 			trace_syncpoint_fence_expire(syncobj, fence_name);
 			log_kgsl_syncpoint_fence_expire_event(
@@ -342,7 +355,7 @@ static void syncobj_destroy(struct kgsl_drawobj *drawobj)
 	unsigned int i;
 
 	/* Zap the canary timer */
-	del_timer_sync(&syncobj->timer);
+	timer_delete_sync(&syncobj->timer);
 
 	/*
 	 * Clear all pending events - this will render any subsequent async
@@ -556,6 +569,8 @@ static int drawobj_add_sync_timeline(struct kgsl_device *device,
 	/* Set pending flag before adding callback to avoid race */
 	set_bit(event->id, &syncobj->pending);
 
+	/* Get a dma_fence refcount to hand over to the callback */
+	dma_fence_get(event->fence);
 	ret = dma_fence_add_callback(event->fence,
 		&event->cb, drawobj_sync_timeline_fence_callback);
 
@@ -570,11 +585,16 @@ static int drawobj_add_sync_timeline(struct kgsl_device *device,
 			ret = 0;
 		}
 
+		/* Put the refcount from fence creation */
+		dma_fence_put(event->fence);
 		kgsl_drawobj_put(drawobj);
 		return ret;
 	}
 
 	trace_syncpoint_timeline_fence(event->syncobj, event->fence, false);
+
+	/* Put the refcount from fence creation */
+	dma_fence_put(event->fence);
 	return 0;
 }
 

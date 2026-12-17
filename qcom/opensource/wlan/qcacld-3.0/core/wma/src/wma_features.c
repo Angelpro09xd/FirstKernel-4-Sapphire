@@ -2177,11 +2177,21 @@ static void wma_log_pkt_ipv4(uint8_t *data, uint32_t length)
 
 	pkt_len = *(uint16_t *)(data + IPV4_PKT_LEN_OFFSET);
 	ip_addr = (char *)(data + IPV4_SRC_ADDR_OFFSET);
+#ifndef OPLUS_CNSS_POWER_DEBUG
 	wma_nofl_debug("src addr %d:%d:%d:%d", ip_addr[0], ip_addr[1],
 		      ip_addr[2], ip_addr[3]);
+#else
+	wma_nofl_alert("src addr %d:%d:%d:%d", ip_addr[0], ip_addr[1],
+		      ip_addr[2], ip_addr[3]);
+#endif /* OPLUS_CNSS_POWER_DEBUG */
 	ip_addr = (char *)(data + IPV4_DST_ADDR_OFFSET);
+#ifndef OPLUS_CNSS_POWER_DEBUG
 	wma_nofl_debug("dst addr %d:%d:%d:%d", ip_addr[0], ip_addr[1],
 		      ip_addr[2], ip_addr[3]);
+#else
+	wma_nofl_alert("dst addr %d:%d:%d:%d", ip_addr[0], ip_addr[1],
+		      ip_addr[2], ip_addr[3]);
+#endif /* OPLUS_CNSS_POWER_DEBUG */
 	src_port = *(uint16_t *)(data + IPV4_SRC_PORT_OFFSET);
 	dst_port = *(uint16_t *)(data + IPV4_DST_PORT_OFFSET);
 	wma_info("Pkt_len: %u, src_port: %u, dst_port: %u",
@@ -2200,19 +2210,37 @@ static void wma_log_pkt_ipv6(uint8_t *data, uint32_t length)
 
 	pkt_len = *(uint16_t *)(data + IPV6_PKT_LEN_OFFSET);
 	ip_addr = (char *)(data + IPV6_SRC_ADDR_OFFSET);
+#ifndef OPLUS_CNSS_POWER_DEBUG
 	wma_nofl_debug("src addr "IPV6_ADDR_STR, ip_addr[0],
 		 ip_addr[1], ip_addr[2], ip_addr[3], ip_addr[4],
 		 ip_addr[5], ip_addr[6], ip_addr[7], ip_addr[8],
 		 ip_addr[9], ip_addr[10], ip_addr[11],
 		 ip_addr[12], ip_addr[13], ip_addr[14],
 		 ip_addr[15]);
+#else
+	wma_nofl_alert("src addr "IPV6_ADDR_STR, ip_addr[0],
+		 ip_addr[1], ip_addr[2], ip_addr[3], ip_addr[4],
+		 ip_addr[5], ip_addr[6], ip_addr[7], ip_addr[8],
+		 ip_addr[9], ip_addr[10], ip_addr[11],
+		 ip_addr[12], ip_addr[13], ip_addr[14],
+		 ip_addr[15]);
+#endif /* OPLUS_CNSS_POWER_DEBUG */
 	ip_addr = (char *)(data + IPV6_DST_ADDR_OFFSET);
+#ifndef OPLUS_CNSS_POWER_DEBUG
 	wma_nofl_debug("dst addr "IPV6_ADDR_STR, ip_addr[0],
 		 ip_addr[1], ip_addr[2], ip_addr[3], ip_addr[4],
 		 ip_addr[5], ip_addr[6], ip_addr[7], ip_addr[8],
 		 ip_addr[9], ip_addr[10], ip_addr[11],
 		 ip_addr[12], ip_addr[13], ip_addr[14],
 		 ip_addr[15]);
+#else
+	wma_nofl_alert("dst addr "IPV6_ADDR_STR, ip_addr[0],
+		 ip_addr[1], ip_addr[2], ip_addr[3], ip_addr[4],
+		 ip_addr[5], ip_addr[6], ip_addr[7], ip_addr[8],
+		 ip_addr[9], ip_addr[10], ip_addr[11],
+		 ip_addr[12], ip_addr[13], ip_addr[14],
+		 ip_addr[15]);
+#endif /* OPLUS_CNSS_POWER_DEBUG */
 	src_port = *(uint16_t *)(data + IPV6_SRC_PORT_OFFSET);
 	dst_port = *(uint16_t *)(data + IPV6_DST_PORT_OFFSET);
 	wma_info("Pkt_len: %u, src_port: %u, dst_port: %u",
@@ -2894,11 +2922,14 @@ wma_wow_wakeup_host_trigger_ssr(t_wma_handle *wma, uint32_t reason)
 	uint32_t interval_for_pagefault_wakeup_counts;
 	qdf_time_t curr_time;
 	struct mac_context *mac = cds_get_context(QDF_MODULE_ID_PE);
+	int i;
+	bool ignore_pf = true;
 
 	if (!mac) {
 		wma_debug("NULL mac ptr");
 		return;
 	}
+
 	if (WOW_REASON_PAGE_FAULT != reason)
 		return;
 
@@ -2923,6 +2954,23 @@ wma_wow_wakeup_host_trigger_ssr(t_wma_handle *wma, uint32_t reason)
 
 	curr_time = qdf_get_time_of_the_day_ms();
 
+	for (i = wma->num_page_fault_wakeups - 1; i >= 0; i--) {
+		if (curr_time - wma->pagefault_wakeups_ts[i] >
+		    interval_for_pagefault_wakeup_counts) {
+			if (i == wma->num_page_fault_wakeups - 1) {
+				wma->num_page_fault_wakeups = 0;
+			} else {
+				qdf_mem_copy(&wma->pagefault_wakeups_ts[0],
+					&wma->pagefault_wakeups_ts[i+1],
+					(wma->num_page_fault_wakeups - (i+1)) *
+					sizeof(qdf_time_t));
+				wma->num_page_fault_wakeups -= (i + 1);
+			}
+			ignore_pf = false;
+			break;
+		}
+	}
+
 	if (wma->num_page_fault_wakeups == pagefault_wakeups_for_ssr) {
 		qdf_mem_copy(&wma->pagefault_wakeups_ts[0],
 			     &wma->pagefault_wakeups_ts[1],
@@ -2935,7 +2983,8 @@ wma_wow_wakeup_host_trigger_ssr(t_wma_handle *wma, uint32_t reason)
 
 	wma_nofl_debug("num pagefault wakeups %d", wma->num_page_fault_wakeups);
 
-	if (wma->num_page_fault_wakeups < pagefault_wakeups_for_ssr)
+	if (!ignore_pf ||
+	    (wma->num_page_fault_wakeups < pagefault_wakeups_for_ssr))
 		return;
 
 	if (curr_time - wma->pagefault_wakeups_ts[0] <=
@@ -5500,3 +5549,36 @@ int wma_get_ani_level_evt_handler(void *handle, uint8_t *event_buf,
 }
 #endif
 
+#ifdef WLAN_FEATURE_PEER_TXQ_FLUSH_CONF
+/**
+ * wma_peer_txq_flush_config_send() - Flush peer txq
+ * @params: peer_txq_flush_config_params params
+ *
+ * Return: QDF Status
+ */
+QDF_STATUS
+wma_peer_txq_flush_config_send(struct peer_txq_flush_config_params *params)
+{
+	tp_wma_handle wma_handle = cds_get_context(QDF_MODULE_ID_WMA);
+	struct wmi_unified *wmi_handle = wma_handle->wmi_handle;
+
+	return wmi_unified_peer_txq_flush_config_send(wmi_handle, params);
+}
+
+/**
+ * wma_peer_flush_tids_send() - Flush peer txq
+ * @peer_addr: peer address
+ * @param: peer flush params
+ *
+ * Return: QDF Status
+ */
+QDF_STATUS
+wma_peer_flush_tids_send(uint8_t peer_addr[QDF_MAC_ADDR_SIZE],
+			 struct peer_flush_params *param)
+{
+	tp_wma_handle wma_handle = cds_get_context(QDF_MODULE_ID_WMA);
+	struct wmi_unified *wmi_handle = wma_handle->wmi_handle;
+
+	return wmi_unified_peer_flush_tids_send(wmi_handle, peer_addr, param);
+}
+#endif

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/of.h>
@@ -52,15 +52,23 @@ static struct msm_platform_core_capability core_data_khaje[] = {
 	{MAX_NUM_4K_SESSIONS, 0},
 	{MAX_NUM_8K_SESSIONS, 0},
 	{MAX_SECURE_SESSION_COUNT, 3},
+#ifndef OPLUS_BUG_STABILITY
 	{MAX_RT_MBPF, 16320}, /* ((1920x1088)/256)*2 */
+#else /* OPLUS_BUG_STABILITY*/
+	{MAX_RT_MBPF, 32640}, /* ((1920x1088)/256)*4 */
+#endif /* OPLUS_BUG_STABILITY */
+#ifndef OPLUS_BUG_STABILITY
 	{MAX_MBPF, 32640}, /* ((1920x1088)/256)*4 */
-	{MAX_MBPS, 489600}, /* ((1088x1920)/256)@60fps */
+#else /* OPLUS_BUG_STABILITY*/
+	{MAX_MBPF, 65280}, /* ((1920x1088)/256)*8 */
+#endif /* OPLUS_BUG_STABILITY */
+	{MAX_MBPS, 816000}, /* ((1088x1920)/256)@60fps+(1920x1088)/256)*4 */
 	{MAX_IMAGE_MBPF, 262144}, /* ((8192x8192)/256) */
 	{MAX_MBPF_HQ, 8160}, /* ((1920x1088)/256) */
 	{MAX_MBPS_HQ, 244800}, /* (1920 x 1088)@30fps */
 	{MAX_MBPF_B_FRAME, 0}, /* ((1920x1088)/256) */
 	{MAX_MBPS_B_FRAME, 0}, /* (1920*1088)/256 MBs@60fps */
-	{MAX_MBPS_ALL_INTRA, 489600}, /* (1920x1088)/256 MBs@60fps */
+	{MAX_MBPS_ALL_INTRA, 816000}, /* (1920x1088)/256 MBs@60fps +(1920x1088)/256)*4 */
 	{MAX_ENH_LAYER_COUNT, 5},
 	{NUM_VPP_PIPE, 1},
 	{SW_PC, 1},
@@ -214,6 +222,10 @@ static struct msm_platform_inst_capability instance_data_khaje[] = {
 		{0},
 		{0},
 		NULL, msm_vidc_set_u32},
+
+	{CLIENT_ID, ENC|DEC, CODECS_ALL,
+		INVALID_CLIENT_ID, INT_MAX, 1, INVALID_CLIENT_ID,
+		V4L2_CID_MPEG_VIDC_CLIENT_ID},
 
 	{TS_REORDER, DEC, H264|HEVC,
 		V4L2_MPEG_MSM_VIDC_DISABLE, V4L2_MPEG_MSM_VIDC_ENABLE,

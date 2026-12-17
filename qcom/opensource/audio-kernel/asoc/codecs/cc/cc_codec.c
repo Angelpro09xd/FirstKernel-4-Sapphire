@@ -749,7 +749,7 @@ static int cc_enable_reg_debugging(struct cc_codec_priv *cc_priv,
 	}
 	num_dev = cc_priv->num_reg_region;
 
-	cc_priv->class = class_create(THIS_MODULE, CC_CODEC_STR);
+	cc_priv->class = class_create(CC_CODEC_STR);
 	if (IS_ERR_OR_NULL(cc_priv->class)) {
 		ret = PTR_ERR(cc_priv->class);
 		dev_err(dev, "%s: class_create failed: ret %d\n", __func__,
@@ -1422,7 +1422,7 @@ static int cc_add_input_element(struct cc_element *elem, int index)
 	if (!elem)
 		return -EINVAL;
 
-	strlcpy(elem->s_name, elem->elem_id->name, CC_MAX_STREAM_STRLEN);
+	strscpy(elem->s_name, elem->elem_id->name, CC_MAX_STREAM_STRLEN);
 	strlcat(elem->elem_id->name, "_S", CC_MAX_STRLEN);
 	rc = cc_add_switch_element(elem, index);
 	if (rc)
@@ -1440,7 +1440,7 @@ static int cc_add_output_element(struct cc_element *elem, int index)
 	if (!elem)
 		return -EINVAL;
 
-	strlcpy(elem->s_name, elem->elem_id->name, CC_MAX_STREAM_STRLEN);
+	strscpy(elem->s_name, elem->elem_id->name, CC_MAX_STREAM_STRLEN);
 	strlcat(elem->elem_id->name, "_S", CC_MAX_STRLEN);
 	rc = cc_add_switch_element(elem, index);
 	if (rc)
@@ -1456,7 +1456,7 @@ static int cc_add_stream_element(struct cc_element *elem, int index)
 	if (!elem)
 		return -EINVAL;
 
-	strlcpy(elem->s_name, elem->elem_id->name,
+	strscpy(elem->s_name, elem->elem_id->name,
 		CC_MAX_STREAM_STRLEN);
 	if (elem->elem_type == ELEM_TYPE_STREAM_IN) {
 		cc_widget_populate(elem, snd_soc_dapm_aif_out, 0, index);

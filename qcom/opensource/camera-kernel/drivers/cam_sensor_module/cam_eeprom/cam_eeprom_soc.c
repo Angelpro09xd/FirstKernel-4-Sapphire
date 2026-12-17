@@ -314,6 +314,21 @@ int cam_eeprom_parse_dt(struct cam_eeprom_ctrl_t *e_ctrl)
 	if (rc < 0) {
 		CAM_DBG(CAM_EEPROM, "kernel probe is not enabled");
 		e_ctrl->userspace_probe = true;
+		#ifdef OPLUS_FEATURE_CAMERA_COMMON
+		rc = of_property_read_string(of_node, "qcom,eeprom-name",
+				&soc_private->eeprom_name);
+		if (rc < 0) {
+			CAM_ERR(CAM_EEPROM, "qcom,eeprom-name read fail %d", rc);
+		}
+		if (of_property_read_bool(of_node, "insensor-page-eeprom-support")) {
+			CAM_INFO(CAM_UTIL, "insensor-page-eeprom is Supported");
+			rc = of_property_read_string(of_node, "oplus-eeprom-name",
+				&soc_private->eeprom_name);
+			if (rc < 0) {
+				CAM_ERR(CAM_EEPROM, "oplus-eeprom-name read fail %d", rc);
+			}
+		}
+		#endif
 	}
 
 	if (e_ctrl->io_master_info.master_type == CCI_MASTER) {

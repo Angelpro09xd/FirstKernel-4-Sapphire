@@ -9,7 +9,6 @@
 #include <linux/pm_runtime.h>
 #include "dsi_clk.h"
 #include "dsi_defs.h"
-#include "mi_disp_event.h"
 
 struct dsi_core_clks {
 	struct dsi_core_clk_info clks;
@@ -1294,15 +1293,8 @@ int dsi_display_clk_ctrl(void *handle,
 
 	mutex_lock(&dsi_mngr_clk_mutex);
 	rc = dsi_clk_req_state(handle, clk_type, clk_state);
-	if (rc) {
-		struct mi_event_info mi_event = {
-			.event_type = MI_EVENT_CLOCK_ERR,
-			.event_type_param1 = rc,
-		};
-
-		mi_disp_mievent_int(MI_DISP_PRIMARY, &mi_event);
+	if (rc)
 		DSI_ERR("failed set clk state, rc = %d\n", rc);
-	}
 	mutex_unlock(&dsi_mngr_clk_mutex);
 
 	return rc;
@@ -1327,7 +1319,7 @@ void *dsi_register_clk_handle(void *clk_mngr, char *client)
 		goto error;
 	}
 
-	strlcpy(c->name, client, MAX_STRING_LEN);
+	strscpy(c->name, client, MAX_STRING_LEN);
 	c->mngr = mngr;
 
 	list_add(&c->list, &mngr->client_list);

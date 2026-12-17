@@ -36,6 +36,12 @@ int msm_v4l2_s_ctrl(struct file *file, void *fh,
 		struct v4l2_control *a);
 int msm_v4l2_g_ctrl(struct file *file, void *fh,
 		struct v4l2_control *a);
+int msm_v4l2_s_ext_ctrls(struct file *file, void *fh,
+		struct v4l2_ext_controls *a);
+int msm_v4l2_g_ext_ctrls(struct file *file, void *fh,
+		struct v4l2_ext_controls *a);
+int msm_v4l2_try_ext_ctrls(struct file *file, void *fh,
+		struct v4l2_ext_controls *a);
 int msm_v4l2_reqbufs(struct file *file, void *fh,
 		struct v4l2_requestbuffers *b);
 int msm_v4l2_qbuf(struct file *file, void *fh,
@@ -60,6 +66,8 @@ int msm_v4l2_enum_frameintervals(struct file *file, void *fh,
 		struct v4l2_frmivalenum *fival);
 int msm_v4l2_queryctrl(struct file *file, void *fh,
 		struct v4l2_queryctrl *ctrl);
+int msm_v4l2_query_ext_ctrl(struct file *file, void *fh,
+		struct v4l2_query_ext_ctrl *qec);
 int msm_v4l2_querymenu(struct file *file, void *fh,
 		struct v4l2_querymenu *qmenu);
 unsigned int msm_v4l2_poll(struct file *filp,

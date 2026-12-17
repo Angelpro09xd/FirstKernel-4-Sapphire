@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2012-2014, 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022, 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/init.h>
@@ -17,15 +17,24 @@
 #include <linux/workqueue.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/slab.h>
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for ignore adsp ssr request when not boot up. case 07444056 */
+#include <linux/notifier.h>
+#endif /* OPLUS_ARCH_EXTENDS */
 #include <linux/remoteproc.h>
 #include <linux/remoteproc/qcom_rproc.h>
 
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+#include <soc/oplus/system/oplus_mm_kevent_fb.h>
+#define OPLUS_AUDIO_EVENTID_AUDIO_DAEMON     10050
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 
 #define Q6_PIL_GET_DELAY_MS 100
 #define BOOT_CMD 1
 #define SSR_RESET_CMD 1
 #define IMAGE_UNLOAD_CMD 0
 #define MAX_FW_IMAGES 4
+#define ADSP_LOADER_APM_TIMEOUT_MS 10000
 
 enum spf_subsys_state {
 	SPF_SUBSYS_DOWN,
@@ -33,6 +42,33 @@ enum spf_subsys_state {
 	SPF_SUBSYS_LOADED,
 	SPF_SUBSYS_UNKNOWN,
 };
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for ignore adsp ssr request when not boot up. case 07444056 */
+enum adsp_rproc_state {
+	RPROC_ADSP_NULL,
+	RPROC_ADSP_SHUTDOWN_IN_PROGRESS,
+	RPROC_ADSP_SHUTDOWN_FINISH,
+	RPROC_ADSP_BOOT_IN_PROGRESS,
+	RPROC_ADSP_BOOT_UP,
+	RPROC_ADSP_MAX,
+};
+
+static char *rproc_state_string[RPROC_ADSP_MAX] = {
+	"default",
+	"shutdowning",
+	"down",
+	"booting",
+	"up",
+};
+#endif /* OPLUS_ARCH_EXTENDS */
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for limit ssr */
+#define ADSP_SSR_LIMIT_MS 60000
+static ktime_t ssr_time = 0;
+static DEFINE_MUTEX(oplus_ssr_lock);
+#endif /* OPLUS_ARCH_EXTENDS */
 
 static ssize_t adsp_boot_store(struct kobject *kobj,
 	struct kobj_attribute *attr,
@@ -65,6 +101,10 @@ static struct work_struct adsp_ldr_work;
 static struct platform_device *adsp_private;
 static void adsp_loader_unload(struct platform_device *pdev);
 
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for ignore adsp ssr request when not boot up. case 07444056 */
+static enum adsp_rproc_state rproc_state = RPROC_ADSP_NULL;
+#endif /* OPLUS_ARCH_EXTENDS */
 
 static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 {
@@ -100,7 +140,7 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 	}
 
 	{
-		adsp_state = spf_core_is_apm_ready();
+		adsp_state = spf_core_is_apm_ready(ADSP_LOADER_APM_TIMEOUT_MS);
 		if (adsp_state == SPF_SUBSYS_DOWN) {
 			rc = rproc_boot(priv->pil_h);
 			if (rc) {
@@ -136,8 +176,21 @@ static ssize_t adsp_ssr_store(struct kobject *kobj,
 	struct platform_device *pdev = adsp_private;
 	struct adsp_loader_private *priv = NULL;
 
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add mutex for ssr */
+	pr_err("%s: enter\n", __func__);
+	mutex_lock(&oplus_ssr_lock);
+	if (!pdev) {
+		pr_err("%s: Platform device null\n", __func__);
+		mutex_unlock(&oplus_ssr_lock);
+		return -EINVAL;
+	}
+#endif /* OPLUS_ARCH_EXTENDS */
+
 	dev_dbg(&pdev->dev, "%s: going to call adsp ssr\n ", __func__);
 
+#ifndef OPLUS_ARCH_EXTENDS
+/* Add mutex for ssr */
 	priv = platform_get_drvdata(pdev);
 	if (!priv)
 		return -EINVAL;
@@ -151,15 +204,125 @@ static ssize_t adsp_ssr_store(struct kobject *kobj,
 	adsp_dev = (struct rproc *)priv->pil_h;
 	if (!adsp_dev)
 		return -EINVAL;
+#else /* OPLUS_ARCH_EXTENDS */
+	priv = platform_get_drvdata(pdev);
+	if (!priv) {
+		pr_err("%s: priv null\n", __func__);
+		mutex_unlock(&oplus_ssr_lock);
+		return -EINVAL;
+	}
+
+	if (kstrtoint(buf, 10, &ssr_command) < 0) {
+		pr_err("%s: ssr command invalid\n", __func__);
+		mutex_unlock(&oplus_ssr_lock);
+		return -EINVAL;
+	}
+
+	if (ssr_command != SSR_RESET_CMD) {
+		pr_err("%s: ssr_command %d\n", __func__, ssr_command);
+		mutex_unlock(&oplus_ssr_lock);
+		return -EINVAL;
+	}
+
+	adsp_dev = (struct rproc *)priv->pil_h;
+	if (!adsp_dev) {
+		pr_err("%s: adsp_dev null\n", __func__);
+		mutex_unlock(&oplus_ssr_lock);
+		return -EINVAL;
+	}
+#endif /* OPLUS_ARCH_EXTENDS */
 
 	dev_err(&pdev->dev, "requesting for ADSP restart\n");
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for ignore adsp ssr request when not boot up. case 07444056 */
+	if ((rproc_state != RPROC_ADSP_BOOT_UP) && (rproc_state != RPROC_ADSP_NULL)) {
+		dev_err(&pdev->dev, "adsp state already changed[%s], ignore this request\n", rproc_state_string[rproc_state]);
+		mutex_unlock(&oplus_ssr_lock);
+		return count;
+	}
+#endif /* OPLUS_ARCH_EXTENDS */
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for limit ssr */
+	ssr_time = ktime_get();
+#endif /* OPLUS_ARCH_EXTENDS */
 
 	rproc_shutdown(adsp_dev);
 	adsp_loader_do(adsp_private);
 
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+	mm_fb_audio_kevent_named_delay(OPLUS_AUDIO_EVENTID_ADSP_CRASH, \
+		MM_FB_KEY_RATELIMIT_5MIN, 2, "FieldData@@APPS requesting for ADSP restart$$detailData@@audio$$module@@adsp");
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
+
 	dev_dbg(&pdev->dev, "%s :: ADSP restarted\n", __func__);
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add mutex for ssr */
+	mutex_unlock(&oplus_ssr_lock);
+	pr_err("%s: exit\n", __func__);
+#endif /* OPLUS_ARCH_EXTENDS */
 	return count;
 }
+
+#ifdef OPLUS_ARCH_EXTENDS
+bool oplus_daemon_adsp_ssr(void)
+{
+	struct rproc *adsp_dev = NULL;
+	struct platform_device *pdev = adsp_private;
+	struct adsp_loader_private *priv = NULL;
+	bool ret = false;
+
+	pr_err("%s: enter\n", __func__);
+	mutex_lock(&oplus_ssr_lock);
+	if (ktime_after(ktime_get(), ktime_add_ms(ssr_time, ADSP_SSR_LIMIT_MS))) {
+		// ssr request
+	} else {
+		pr_err("%s: ignore this ssr request. ssr_time: %lld, current time:  %lld\n", __func__, ssr_time, ktime_get());
+		goto exit;
+	}
+
+	if (!pdev) {
+		pr_err("%s: Platform device null\n", __func__);
+		goto exit;
+	}
+	dev_dbg(&pdev->dev, "%s: going to call adsp ssr\n", __func__);
+
+	priv = platform_get_drvdata(pdev);
+	if (!priv) {
+		goto exit;
+	}
+
+	adsp_dev = (struct rproc *)priv->pil_h;
+	if (!adsp_dev) {
+		goto exit;
+	}
+
+	dev_err(&pdev->dev, "%s: requesting for ADSP restart\n", __func__);
+	if ((rproc_state != RPROC_ADSP_BOOT_UP) && (rproc_state != RPROC_ADSP_NULL)) {
+		dev_err(&pdev->dev, "%s: adsp state alrady changed[%s], ignore this request\n",
+			__func__, rproc_state_string[rproc_state]);
+		goto exit;
+	}
+
+	ssr_time = ktime_get();
+	rproc_shutdown(adsp_dev);
+	adsp_loader_do(adsp_private);
+	ret = true;
+
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+	mm_fb_audio_kevent_named_delay(OPLUS_AUDIO_EVENTID_AUDIO_DAEMON, \
+		MM_FB_KEY_RATELIMIT_5MIN, 2, "FieldData@@oplus daemon requesting for ADSP restart$$detailData@@audio$$module@@adsp");
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
+
+	dev_dbg(&pdev->dev, "%s :: ADSP restarted\n", __func__);
+
+exit:
+	mutex_unlock(&oplus_ssr_lock);
+	pr_err("%s: exit\n", __func__);
+	return ret;
+}
+EXPORT_SYMBOL(oplus_daemon_adsp_ssr);
+#endif /* OPLUS_ARCH_EXTENDS */
 
 static ssize_t adsp_boot_store(struct kobject *kobj,
 	struct kobj_attribute *attr,
@@ -252,14 +415,14 @@ error_return:
 	return ret;
 }
 
-static int adsp_loader_remove(struct platform_device *pdev)
+static void adsp_loader_remove(struct platform_device *pdev)
 {
 	struct adsp_loader_private *priv = NULL;
 
 	priv = platform_get_drvdata(pdev);
 
 	if (!priv)
-		return 0;
+		return;
 
 	if (priv->pil_h) {
 		rproc_shutdown(priv->pil_h);
@@ -271,9 +434,41 @@ static int adsp_loader_remove(struct platform_device *pdev)
 		kobject_del(priv->boot_adsp_obj);
 		priv->boot_adsp_obj = NULL;
 	}
-
-	return 0;
 }
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for ignore adsp ssr request when not boot up. case 07444056 */
+static int audio_notifier_ssr_adsp_cb(struct notifier_block *this,
+				unsigned long opcode, void *data)
+{
+	switch (opcode) {
+	case QCOM_SSR_BEFORE_SHUTDOWN:
+		rproc_state = RPROC_ADSP_SHUTDOWN_IN_PROGRESS;
+		break;
+	case QCOM_SSR_AFTER_SHUTDOWN:
+		rproc_state = RPROC_ADSP_SHUTDOWN_FINISH;
+		break;
+	case QCOM_SSR_BEFORE_POWERUP:
+		rproc_state = RPROC_ADSP_BOOT_IN_PROGRESS;
+		break;
+	case QCOM_SSR_AFTER_POWERUP:
+		rproc_state = RPROC_ADSP_BOOT_UP;
+		break;
+	default:
+		rproc_state = RPROC_ADSP_NULL;
+		break;
+	}
+
+	pr_info("[%s]: opcode[%lu] rproc_state:%s\n", __func__, opcode, rproc_state_string[rproc_state]);
+
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block adsp_ssr_nb = {
+	.notifier_call  = audio_notifier_ssr_adsp_cb,
+	.priority = 0,
+};
+#endif /* OPLUS_ARCH_EXTENDS */
 
 static int adsp_loader_probe(struct platform_device *pdev)
 {
@@ -356,7 +551,7 @@ static int adsp_loader_probe(struct platform_device *pdev)
 						GFP_KERNEL);
 			if (!priv->adsp_fw_name)
 				goto wqueue;
-			strlcpy(priv->adsp_fw_name, adsp_fw_name,
+			strscpy(priv->adsp_fw_name, adsp_fw_name,
 				fw_name_size);
 		}
 		goto wqueue;
@@ -425,12 +620,16 @@ static int adsp_loader_probe(struct platform_device *pdev)
 						GFP_KERNEL);
 			if (!priv->adsp_fw_name)
 				goto wqueue;
-			strlcpy(priv->adsp_fw_name, adsp_fw_name_array[i],
+			strscpy(priv->adsp_fw_name, adsp_fw_name_array[i],
 				fw_name_size);
 			break;
 		}
 	}
 wqueue:
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for ignore adsp ssr request when not boot up. case 07444056 */
+	qcom_register_ssr_notifier("lpass", &adsp_ssr_nb);
+#endif /* OPLUS_ARCH_EXTENDS */
 	INIT_WORK(&adsp_ldr_work, adsp_load_fw);
 	if (adsp_fw_bit_values)
 		devm_kfree(&pdev->dev, adsp_fw_bit_values);

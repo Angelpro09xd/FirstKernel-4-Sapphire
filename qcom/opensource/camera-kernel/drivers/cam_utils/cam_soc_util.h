@@ -219,6 +219,9 @@ struct cam_hw_soc_info {
 	int32_t                         cam_cx_ipeak_bit;
 
 	void                           *soc_private;
+
+	const char                     *flash_name;
+	struct resource                 irq_line_res;
 };
 
 /**
@@ -446,6 +449,21 @@ int cam_soc_util_get_option_clk_by_name(struct cam_hw_soc_info *soc_info,
  */
 int cam_soc_util_clk_put(struct clk **clk);
 
+/**
+ * cam_soc_util_clk_enable()
+ *
+ * @brief:              Enable clock specified in params
+ *
+ * @clk:                Clock that needs to be turned ON
+ * @clk_name:           Clocks name associated with clk
+ * @clk_rate:           Clocks rate associated with clk
+ *
+ * @return:             Success or failure
+ */
+#ifdef CONFIG_CAMERA_FLASH_PWM
+int cam_soc_util_set_clk_duty_cycle(struct clk *clk, const char *clk_name,
+    unsigned int num, unsigned int den);
+#endif
 /**
  * cam_soc_util_clk_enable()
  *

@@ -31,7 +31,7 @@
 #define LOGGER_H_
 
 #include <stdio.h>
-#include <stdarg.h>
+#include <linux/stdarg.h>
 
 using namespace std;
 

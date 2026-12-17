@@ -673,7 +673,7 @@ static int qcota_probe(struct platform_device *pdev)
 		return rc;
 	}
 
-	driver_class = class_create(THIS_MODULE, QCOTA_DEV);
+	driver_class = class_create(QCOTA_DEV);
 	if (IS_ERR(driver_class)) {
 		rc = -ENOMEM;
 		pr_err("class_create failed %d\n", rc);

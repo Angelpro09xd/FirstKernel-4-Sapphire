@@ -89,7 +89,12 @@ void sde_evtlog_log(struct sde_dbg_evtlog *evtlog, const char *name, int line,
 	}
 	va_end(args);
 	log->data_cnt = i;
+
+#ifndef OPLUS_FEATURE_DISPLAY
 	evtlog->last++;
+#else
+	evtlog->last = atomic_read(&evtlog->curr);
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 	trace_sde_evtlog(name, line, log->data_cnt, log->data);
 }
@@ -270,7 +275,7 @@ int sde_evtlog_get_filter(struct sde_dbg_evtlog *evtlog, int index,
 			continue;
 
 		/* don't care about return value */
-		(void)strlcpy(buf, filter_node->filter, bufsz);
+		(void)strscpy(buf, filter_node->filter, bufsz);
 		rc = 0;
 		break;
 	}
@@ -325,7 +330,7 @@ void sde_evtlog_set_filter(struct sde_dbg_evtlog *evtlog, char *filter)
 		}
 
 		/* don't care if copy truncated */
-		(void)strlcpy(filter_node->filter, flt,
+		(void)strscpy(filter_node->filter, flt,
 				SDE_EVTLOG_FILTER_STRSIZE);
 
 		spin_lock_irqsave(&evtlog->spin_lock, flags);

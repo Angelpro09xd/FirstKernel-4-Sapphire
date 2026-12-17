@@ -21,7 +21,7 @@ static struct snd_soc_dai_driver msm_stub_dais[] = {
 			.stream_name = "Playback",
 			.channels_min = 1,
 			.channels_max = 32,
-			.rates = SNDRV_PCM_RATE_8000_48000,
+			.rates = SNDRV_PCM_RATE_8000_96000,
 			.formats = (SNDRV_PCM_FMTBIT_S16_LE |
 				    SNDRV_PCM_FMTBIT_S24_LE |
 				    SNDRV_PCM_FMTBIT_S24_3LE |
@@ -34,7 +34,7 @@ static struct snd_soc_dai_driver msm_stub_dais[] = {
 			.stream_name = "Record",
 			.channels_min = 1,
 			.channels_max = 32,
-			.rates = SNDRV_PCM_RATE_8000_48000,
+			.rates = SNDRV_PCM_RATE_8000_96000,
 			.formats = (SNDRV_PCM_FMTBIT_S16_LE |
 				    SNDRV_PCM_FMTBIT_S24_LE |
 				    SNDRV_PCM_FMTBIT_S24_3LE |
@@ -55,10 +55,9 @@ static int msm_stub_dev_probe(struct platform_device *pdev)
 	&soc_msm_stub, msm_stub_dais, ARRAY_SIZE(msm_stub_dais));
 }
 
-static int msm_stub_dev_remove(struct platform_device *pdev)
+static void msm_stub_dev_remove(struct platform_device *pdev)
 {
 	snd_soc_unregister_component(&pdev->dev);
-	return 0;
 }
 static const struct of_device_id msm_stub_codec_dt_match[] = {
 	{ .compatible = "qcom,msm-stub-codec", },

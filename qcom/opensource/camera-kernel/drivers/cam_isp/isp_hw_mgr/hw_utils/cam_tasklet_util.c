@@ -12,7 +12,11 @@
 #include "cam_irq_controller.h"
 #include "cam_debug_util.h"
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#define CAM_TASKLETQ_SIZE              512
+#else
 #define CAM_TASKLETQ_SIZE              256
+#endif
 
 static void cam_tasklet_action(unsigned long data);
 

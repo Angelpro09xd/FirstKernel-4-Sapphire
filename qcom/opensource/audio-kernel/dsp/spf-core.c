@@ -1,5 +1,5 @@
 /* Copyright (c) 2019-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022, 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022, 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -19,19 +19,20 @@
 #include <linux/sched.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
+#include <linux/platform_device.h>
 #include <linux/jiffies.h>
 #include <ipc/gpr-lite.h>
 #include <dsp/spf-core.h>
 #include <dsp/digital-cdc-rsc-mgr.h>
 
-#define APM_STATE_READY_TIMEOUT_MS    10000
 #define Q6_READY_TIMEOUT_MS 1000
-#define Q6_CLOSE_ALL_TIMEOUT_MS 1000
+#define Q6_CLOSE_ALL_TIMEOUT_MS 5000
 #define APM_CMD_GET_SPF_STATE 0x01001021
 #define APM_CMD_CLOSE_ALL 0x01001013
 #define APM_CMD_RSP_GET_SPF_STATE 0x02001007
 #define APM_MODULE_INSTANCE_ID   0x00000001
 #define GPR_SVC_ADSP_CORE 0x3
+#define ADD_CHILD_DEVICES_APM_TIMEOUT_MS 10000
 
 struct spf_core {
 	struct gpr_device *adev;
@@ -158,7 +159,7 @@ done:
  *
  * Return: Will return true if apm is ready and false if not.
  */
-bool spf_core_is_apm_ready(void)
+bool spf_core_is_apm_ready(int timeout_ms)
 {
 	unsigned long  timeout;
 	bool ret = false;
@@ -172,7 +173,7 @@ bool spf_core_is_apm_ready(void)
 	if (!core)
 		goto done;
 
-	timeout = jiffies + msecs_to_jiffies(APM_STATE_READY_TIMEOUT_MS);
+	timeout = jiffies + msecs_to_jiffies(timeout_ms);
 	mutex_lock(&core->lock);
 
 	/* sleep for 100ms before querying AVS up */
@@ -183,6 +184,9 @@ bool spf_core_is_apm_ready(void)
 			ret = true;
 			break;
 		}
+		if (!timeout_ms)
+			break;
+
 		usleep_range(50000, 50050);
 		if (!time_after(timeout, jiffies)) {
 			ret = false;
@@ -340,8 +344,8 @@ static void spf_core_add_child_devices(struct work_struct *work)
 	int ret;
         pr_info("%s:enumarate machine driver\n", __func__);
 
-	if (spf_core_is_apm_ready()) {
-		dev_info(spf_core_priv->dev, "%s: apm is up\n",
+	if (spf_core_is_apm_ready(ADD_CHILD_DEVICES_APM_TIMEOUT_MS)) {
+		dev_err(spf_core_priv->dev, "%s: apm is up\n",
 			__func__);
 	} else {
 		dev_err(spf_core_priv->dev, "%s: apm is not up\n",
@@ -395,13 +399,12 @@ static int spf_core_platform_driver_probe(struct platform_device *pdev)
 	return ret;
 }
 
-static int spf_core_platform_driver_remove(struct platform_device *pdev)
+static void spf_core_platform_driver_remove(struct platform_device *pdev)
 {
 	//snd_event_client_deregister(&pdev->dev);
         gpr_driver_unregister(&qcom_spf_core_driver);
 	spf_core_priv = NULL;
     digital_cdc_rsc_mgr_exit();
-	return 0;
 }
 
 static const struct of_device_id spf_core_of_match[]  = {

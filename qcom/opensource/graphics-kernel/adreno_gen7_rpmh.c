@@ -5,6 +5,10 @@
  */
 
 #include <linux/types.h>
+#ifdef CONFIG_ARCH_KHAJE
+#undef CONFIG_QCOM_COMMAND_DB
+#undef CONFIG_QCOM_COMMAND_DB_MODULE
+#endif
 #include <soc/qcom/cmd-db.h>
 #include <soc/qcom/tcs.h>
 

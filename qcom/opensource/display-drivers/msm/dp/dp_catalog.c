@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2022, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
  */
 
@@ -914,6 +914,7 @@ static void dp_catalog_panel_config_misc(struct dp_catalog_panel *panel)
 	struct dp_catalog_private *catalog;
 	struct dp_io_data *io_data;
 	u32 reg_offset = 0;
+	u32 phy_version = 0;
 
 	if (!panel) {
 		DP_ERR("invalid input\n");
@@ -926,6 +927,11 @@ static void dp_catalog_panel_config_misc(struct dp_catalog_panel *panel)
 	}
 
 	catalog = dp_catalog_get_priv(panel);
+
+	phy_version = dp_catalog_get_dp_phy_version(&catalog->dp_catalog);
+	if (phy_version == 0x30000000)
+		panel->misc_val &= ~BIT(14);
+
 	io_data = catalog->io.dp_link;
 
 	if (panel->stream_id == DP_STREAM_1)
@@ -2787,7 +2793,7 @@ static void dp_catalog_set_exe_mode(struct dp_catalog *dp_catalog, char *mode)
 	catalog = container_of(dp_catalog, struct dp_catalog_private,
 		dp_catalog);
 
-	strlcpy(catalog->exe_mode, mode, sizeof(catalog->exe_mode));
+	strscpy(catalog->exe_mode, mode, sizeof(catalog->exe_mode));
 
 	if (!strcmp(catalog->exe_mode, "hw"))
 		catalog->parser->clear_io_buf(catalog->parser);
@@ -2947,7 +2953,7 @@ struct dp_catalog *dp_catalog_get(struct device *dev, struct dp_parser *parser)
 
 	dp_catalog_get_io(catalog);
 
-	strlcpy(catalog->exe_mode, "hw", sizeof(catalog->exe_mode));
+	strscpy(catalog->exe_mode, "hw", sizeof(catalog->exe_mode));
 
 	dp_catalog = &catalog->dp_catalog;
 

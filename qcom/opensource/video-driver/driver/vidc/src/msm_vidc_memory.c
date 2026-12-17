@@ -5,6 +5,7 @@
  */
 
 #include <linux/dma-buf.h>
+#include <linux/vmalloc.h>
 #include <linux/dma-heap.h>
 #include <linux/dma-mapping.h>
 #include <linux/qcom-dma-mapping.h>
@@ -38,7 +39,7 @@ struct context_bank_info *get_context_bank(struct msm_vidc_core *core,
 		{MSM_VIDC_SECURE_BITSTREAM,     "venus_sec_bitstream"  },
 	};
 
-	if (!region || region > ARRAY_SIZE(buf_region_name))
+	if (!region || (unsigned int)region >= ARRAY_SIZE(buf_region_name))
 		goto exit;
 
 	if (buf_region_name[region].region != region)
@@ -244,9 +245,9 @@ int msm_vidc_memory_map(struct msm_vidc_core *core, struct msm_vidc_map *map)
 	attach->dma_map_attrs |= DMA_ATTR_SKIP_CPU_SYNC;
 	if (core->dt->sys_cache_present)
 		attach->dma_map_attrs |=
-			DMA_ATTR_IOMMU_USE_UPSTREAM_HINT;
+			0UL /* k618: no such attribute since 6.2, as in the 6.12 driver */;
 
-	table = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
+	table = dma_buf_map_attachment_unlocked(attach, DMA_BIDIRECTIONAL);
 	if (IS_ERR_OR_NULL(table)) {
 		rc = PTR_ERR(table) ? PTR_ERR(table) : -ENOMEM;
 		d_vpr_e("Failed to map table\n");

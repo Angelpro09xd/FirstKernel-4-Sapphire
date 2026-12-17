@@ -17,6 +17,10 @@
 #include <linux/slab.h>
 #include <linux/soc/qcom/mdt_loader.h>
 #include <linux/string.h>
+#ifdef CONFIG_ARCH_KHAJE
+#undef CONFIG_QCOM_VA_MINIDUMP
+#undef CONFIG_QCOM_VA_MINIDUMP_MODULE
+#endif
 #include <soc/qcom/minidump.h>
 
 #include "adreno.h"

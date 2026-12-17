@@ -9,12 +9,18 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/gpio.h>
+#include <linux/gpio/driver.h>
 #include <linux/of_gpio.h>
 #include "cam_debug_util.h"
 #include "cam_res_mgr_api.h"
 #include "cam_res_mgr_private.h"
 
-static struct cam_res_mgr *cam_res;
+struct cam_res_mgr *cam_res;
+
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include "oplus_cam_res_mgr.h"
+#endif
 
 static void cam_res_mgr_free_res(void)
 {
@@ -237,7 +243,15 @@ static bool cam_res_mgr_shared_pinctrl_check_hold(void)
 				list_for_each(list, &gpio_res->dev_list)
 					dev_num++;
 
+				#ifdef OPLUS_FEATURE_CAMERA_COMMON
+				CAM_DBG(CAM_RES, "cur shared gpio:%d, relate dev_count:%d", gpio_res->gpio, dev_num);
+				/* change hold status for only exist one dev for all shared-gpio
+					this will set all shared-gpio pull-down & destory all shared-gpio pinctrl
+					after last dev_res destory with last one subdev power-off*/
+				if (dev_num >= 1) {
+				#else
 				if (dev_num >= 2) {
+				#endif
 					hold = true;
 					break;
 				}
@@ -355,7 +369,7 @@ int cam_res_mgr_shared_pinctrl_post_init(void)
 }
 EXPORT_SYMBOL(cam_res_mgr_shared_pinctrl_post_init);
 
-static int cam_res_mgr_add_device(struct device *dev,
+int cam_res_mgr_add_device(struct device *dev,
 	struct cam_gpio_res *gpio_res)
 {
 	struct cam_dev_res *dev_res = NULL;
@@ -371,12 +385,16 @@ static int cam_res_mgr_add_device(struct device *dev,
 
 	return 0;
 }
+EXPORT_SYMBOL(cam_res_mgr_add_device);
 
-static bool cam_res_mgr_gpio_is_shared(uint gpio)
+bool cam_res_mgr_gpio_is_shared(uint gpio)
 {
 	int index = 0;
 	bool found = false;
 	struct cam_res_mgr_dt *dt = &cam_res->dt;
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+    return oplus_cam_res_mgr_gpio_is_shared(gpio);
+#endif
 
 	mutex_lock(&cam_res->gpio_res_lock);
 	for (; index < dt->num_shared_gpio; index++) {
@@ -389,6 +407,7 @@ static bool cam_res_mgr_gpio_is_shared(uint gpio)
 
 	return found;
 }
+EXPORT_SYMBOL(cam_res_mgr_gpio_is_shared);
 
 int cam_res_mgr_gpio_request(struct device *dev, uint gpio,
 		unsigned long flags, const char *label)
@@ -396,6 +415,9 @@ int cam_res_mgr_gpio_request(struct device *dev, uint gpio,
 	int rc = 0;
 	bool found = false;
 	struct cam_gpio_res *gpio_res = NULL;
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+    return oplus_cam_res_mgr_gpio_request(dev,gpio,flags,label);
+#endif
 
 	if (cam_res && cam_res->shared_gpio_enabled) {
 		mutex_lock(&cam_res->gpio_res_lock);
@@ -477,7 +499,7 @@ int cam_res_mgr_gpio_request(struct device *dev, uint gpio,
 }
 EXPORT_SYMBOL(cam_res_mgr_gpio_request);
 
-static void cam_res_mgr_gpio_free(struct device *dev, uint gpio)
+void cam_res_mgr_gpio_free(struct device *dev, uint gpio)
 {
 	bool found = false;
 	bool need_free = true;
@@ -535,6 +557,7 @@ static void cam_res_mgr_gpio_free(struct device *dev, uint gpio)
 	if (need_free)
 		gpio_free(gpio);
 }
+EXPORT_SYMBOL(cam_res_mgr_gpio_free);
 
 void cam_res_mgr_gpio_free_arry(struct device *dev,
 		const struct gpio *array, size_t num)
@@ -626,8 +649,9 @@ static int cam_res_mgr_parse_dt(struct device *dev)
 	for (i = 0; i < dt->num_shared_gpio; i++) {
 		dt->shared_gpio[i] = of_get_gpio(of_node, i);
 		if (dt->shared_gpio[i] < 0) {
-			CAM_ERR(CAM_RES, "Get shared gpio array failed.");
-			return -EINVAL;
+			CAM_ERR(CAM_RES, "Get shared gpio array failed: %d",
+				dt->shared_gpio[i]);
+			return dt->shared_gpio[i];
 		}
 		CAM_DBG(CAM_UTIL, "shared_gpio[%d] = %d",
 				i, dt->shared_gpio[i]);
@@ -697,15 +721,13 @@ static int cam_res_mgr_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int cam_res_mgr_remove(struct platform_device *pdev)
+static void cam_res_mgr_remove(struct platform_device *pdev)
 {
 	if (cam_res) {
 		cam_res_mgr_free_res();
 		kfree(cam_res);
 		cam_res = NULL;
 	}
-
-	return 0;
 }
 
 static const struct of_device_id cam_res_mgr_dt_match[] = {

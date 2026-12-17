@@ -1,6 +1,3 @@
-# --- sapphire: LineageOS inline kernel build (TARGET_KERNEL_EXT_MODULES) ---
-WLAN_ROOT := $(abspath $(KERNEL_SRC)/$(M))
-
 KERNEL_SRC ?= /lib/modules/$(shell uname -r)/build
 
 # The Make variable $(M) must point to the directory that contains the module
@@ -41,20 +38,3 @@ modules_install:
 
 clean:
 	$(MAKE) -C $(KERNEL_SRC) M=$(M) clean $(KBUILD_OPTIONS)
-
-# --- sapphire: LineageOS inline kernel build (TARGET_KERNEL_EXT_MODULES) ---
-KBUILD_OPTIONS += KCFLAGS=-DCFG80211_SINGLE_NETDEV_MULTI_LINK_SUPPORT
-KBUILD_OPTIONS += CONFIG_CNSS_GENL=m
-KBUILD_OPTIONS += WLAN_CTRL_NAME=wlan
-KBUILD_OPTIONS += WLAN_ROOT=$(WLAN_ROOT)
-KBUILD_OPTIONS += WLAN_COMMON_ROOT=cmn
-KBUILD_OPTIONS += WLAN_COMMON_INC=$(WLAN_ROOT)/../qca-wifi-host-cmn
-KBUILD_OPTIONS += WLAN_FW_API=$(WLAN_ROOT)/../fw-api
-KBUILD_OPTIONS += WLAN_PROFILE=adrastea
-KBUILD_OPTIONS += MODNAME=wlan
-KBUILD_OPTIONS += DEVNAME=wlan
-KBUILD_OPTIONS += CONFIG_QCA_CLD_WLAN=m
-KBUILD_OPTIONS += CONFIG_ICNSS2=m
-KBUILD_OPTIONS += CONFIG_CNSS_OUT_OF_TREE=y
-KBUILD_OPTIONS += WLAN_PLATFORM_INC=$(WLAN_ROOT)/../platform/inc
-KBUILD_OPTIONS += KBUILD_EXTRA_SYMBOLS="$(OUT_DIR)/../sapphire-modules/qcom/opensource/wlan/platform/Module.symvers $(OUT_DIR)/../sapphire-modules/qcom/opensource/datarmnet-ext/wlan/Module.symvers"

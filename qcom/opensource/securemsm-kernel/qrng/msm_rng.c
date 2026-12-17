@@ -325,7 +325,7 @@ static int msm_rng_probe(struct platform_device *pdev)
 		goto err_reg_chrdev;
 	}
 
-	msm_rng_class = class_create(THIS_MODULE, "msm-rng");
+	msm_rng_class = class_create("msm-rng");
 	if (IS_ERR(msm_rng_class)) {
 		pr_err("class_create failed\n");
 		error = PTR_ERR(msm_rng_class);
@@ -363,7 +363,7 @@ err_exit:
 	return error;
 }
 
-static int msm_rng_remove(struct platform_device *pdev)
+static void msm_rng_remove(struct platform_device *pdev)
 {
 	struct msm_rng_device *msm_rng_dev = platform_get_drvdata(pdev);
 
@@ -378,7 +378,6 @@ static int msm_rng_remove(struct platform_device *pdev)
 
 	kfree_sensitive(msm_rng_dev);
 	msm_rng_dev_cached = NULL;
-	return 0;
 }
 
 static int qrng_get_random(struct crypto_rng *tfm, const u8 *src,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022,2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include "msm_vidc_control.h"
@@ -17,6 +17,11 @@
 #define CAP_TO_8BIT_QP(a) {          \
 	if ((a) < 0)                 \
 		(a) = 0;             \
+}
+
+static inline bool is_valid_cap_id(u32 cap_id)
+{
+	return cap_id < INST_CAP_MAX;
 }
 
 static bool is_priv_ctrl(u32 id)
@@ -173,6 +178,9 @@ static int msm_vidc_packetize_control(struct msm_vidc_inst *inst,
 	int rc = 0;
 	u64 payload = 0;
 
+	if (!is_valid_cap_id(cap_id))
+		return -EINVAL;
+
 	if (payload_size == sizeof(u32))
 		payload = *(u32 *)hfi_val;
 	else if (payload_size == sizeof(u64))
@@ -283,6 +291,9 @@ static bool is_parent_available(struct msm_vidc_inst* inst,
 	int i = 0;
 	u32 cap_parent;
 
+	if (!is_valid_cap_id(cap) || !is_valid_cap_id(check_parent))
+		return false;
+
 	while (i < MAX_CAP_PARENTS &&
 		inst->capabilities->cap[cap].parents[i]) {
 		cap_parent = inst->capabilities->cap[cap].parents[i];
@@ -301,7 +312,7 @@ static bool is_parent_available(struct msm_vidc_inst* inst,
 int msm_vidc_update_cap_value(struct msm_vidc_inst *inst, u32 cap,
 	s32 adjusted_val, const char *func)
 {
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -384,6 +395,9 @@ static int msm_vidc_adjust_property(struct msm_vidc_inst *inst,
 	int rc = 0;
 	struct msm_vidc_inst_capability *capability;
 
+	if (!is_valid_cap_id(cap_id))
+		return -EINVAL;
+
 	capability = inst->capabilities;
 
 	/*
@@ -421,6 +435,9 @@ static int msm_vidc_adjust_dynamic_property(struct msm_vidc_inst *inst,
 	int rc = 0;
 	struct msm_vidc_inst_capability *capability;
 	s32 prev_value;
+
+	if (!is_valid_cap_id(cap_id))
+		return -EINVAL;
 
 	capability = inst->capabilities;
 	/*
@@ -799,7 +816,7 @@ int msm_v4l2_op_s_ctrl(struct v4l2_ctrl *ctrl)
 		__func__, inst->state, ctrl->name, ctrl->id, ctrl->val);
 
 	cap_id = msm_vidc_get_cap_id(inst, ctrl->id);
-	if (cap_id == INST_CAP_NONE) {
+	if (cap_id == INST_CAP_NONE || !is_valid_cap_id(cap_id)) {
 		i_vpr_e(inst, "%s: could not find cap_id for ctrl %s\n",
 			__func__, ctrl->name);
 		return -EINVAL;
@@ -809,6 +826,12 @@ int msm_v4l2_op_s_ctrl(struct v4l2_ctrl *ctrl)
 	/* Static setting */
 	if (!inst->vb2q[OUTPUT_PORT].streaming) {
 		msm_vidc_update_cap_value(inst, cap_id, ctrl->val, __func__);
+
+		if (ctrl->id == V4L2_CID_MPEG_VIDC_CLIENT_ID) {
+			rc = msm_vidc_update_debug_str(inst);
+			if (rc)
+				return rc;
+		}
 
 		if (ctrl->id == V4L2_CID_MPEG_VIDC_SECURE) {
 			if (ctrl->val) {
@@ -1781,7 +1804,7 @@ int msm_vidc_adjust_dynamic_layer_bitrate(void *instance, struct v4l2_ctrl *ctrl
 	}
 
 	client_set_cap_id = msm_vidc_get_cap_id(inst, ctrl->id);
-	if (client_set_cap_id == INST_CAP_NONE) {
+	if (client_set_cap_id == INST_CAP_NONE || !is_valid_cap_id(client_set_cap_id)) {
 		i_vpr_e(inst, "%s: could not find cap_id for ctrl %s\n",
 			__func__, ctrl->name);
 		return -EINVAL;
@@ -2325,6 +2348,69 @@ int msm_vidc_adjust_lowlatency_mode(void *instance, struct v4l2_ctrl *ctrl)
 	return 0;
 }
 
+int msm_vidc_adjust_output_order(void *instance, struct v4l2_ctrl *ctrl)
+{
+	struct msm_vidc_inst *inst = (struct msm_vidc_inst *) instance;
+	struct msm_vidc_inst_capability *capability;
+	s32 tn_mode = -1, display_delay = -1, display_delay_enable = -1;
+	u32 adjusted_value;
+
+	if (!inst || !inst->capabilities) {
+		d_vpr_e("%s: invalid params\n", __func__);
+		return -EINVAL;
+	}
+	capability = inst->capabilities;
+
+	adjusted_value = ctrl ? ctrl->val :
+		capability->cap[OUTPUT_ORDER].value;
+
+	if (msm_vidc_get_parent_value(inst, OUTPUT_ORDER, THUMBNAIL_MODE,
+			&tn_mode, __func__) ||
+		msm_vidc_get_parent_value(inst, OUTPUT_ORDER, DISPLAY_DELAY,
+			&display_delay, __func__) ||
+		msm_vidc_get_parent_value(inst, OUTPUT_ORDER, DISPLAY_DELAY_ENABLE,
+			&display_delay_enable, __func__))
+		return -EINVAL;
+
+	if (tn_mode || (display_delay_enable && !display_delay))
+		adjusted_value = 1;
+
+	msm_vidc_update_cap_value(inst, OUTPUT_ORDER,
+		adjusted_value, __func__);
+
+	return 0;
+}
+
+int msm_vidc_adjust_dec_outbuf_fence(void *instance, struct v4l2_ctrl *ctrl)
+{
+	struct msm_vidc_inst_capability *capability;
+	struct msm_vidc_inst *inst = (struct msm_vidc_inst *) instance;
+	u32 adjusted_value = 0;
+	s32 picture_order = -1;
+
+	if (!inst || !inst->capabilities) {
+		d_vpr_e("%s: invalid params\n", __func__);
+		return -EINVAL;
+	}
+	capability = inst->capabilities;
+
+	adjusted_value = ctrl ? ctrl->val : capability->cap[META_OUTBUF_FENCE].value;
+
+	if (msm_vidc_get_parent_value(inst, META_OUTBUF_FENCE, OUTPUT_ORDER,
+		&picture_order, __func__))
+		return -EINVAL;
+
+	if (picture_order == V4L2_MPEG_MSM_VIDC_DISABLE) {
+		/* disable outbuf fence */
+		adjusted_value = V4L2_MPEG_MSM_VIDC_DISABLE;
+	}
+
+	msm_vidc_update_cap_value(inst, META_OUTBUF_FENCE,
+		adjusted_value, __func__);
+
+	return 0;
+}
+
 int msm_vidc_adjust_session_priority(void *instance, struct v4l2_ctrl *ctrl)
 {
 	int rc = 0;
@@ -2490,7 +2576,7 @@ int msm_vidc_set_header_mode(void *instance,
 	u32 hfi_value = 0;
 	struct msm_vidc_inst_capability *capability;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -2558,7 +2644,7 @@ int msm_vidc_set_constant_quality(void *instance,
 	u32 hfi_value = 0;
 	s32 rc_type = -1;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -2588,7 +2674,7 @@ int msm_vidc_set_vbr_related_properties(void *instance,
 	u32 hfi_value = 0;
 	s32 rc_type = -1;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -2618,7 +2704,7 @@ int msm_vidc_set_cbr_related_properties(void *instance,
 	u32 hfi_value = 0;
 	s32 rc_type = -1;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -2648,7 +2734,7 @@ int msm_vidc_set_use_and_mark_ltr(void *instance,
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 	u32 hfi_value = 0;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -2909,7 +2995,7 @@ int msm_vidc_set_chroma_qp_index_offset(void *instance,
 	u32 hfi_value = 0, chroma_qp_offset_mode = 0, chroma_qp = 0;
 	u32 offset = 12;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3153,7 +3239,7 @@ int msm_vidc_set_dynamic_layer_bitrate(void *instance,
 	u32 hfi_value = 0;
 	s32 rc_type = -1;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3213,7 +3299,7 @@ int msm_vidc_set_session_priority(void *instance,
 	u32 hfi_value = 0;
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3300,7 +3386,7 @@ int msm_vidc_set_blur_resolution(void *instance,
 	s32 blur_type = -1;
 	u32 hfi_value, blur_width, blur_height;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3343,7 +3429,7 @@ int msm_vidc_set_blur_resolution(void *instance,
 	return rc;
 }
 
-static msm_venc_set_csc_coeff(struct msm_vidc_inst *inst,
+static int msm_venc_set_csc_coeff(struct msm_vidc_inst *inst,
 	const char *prop_name, u32 hfi_id, void *payload,
 	u32 payload_size, u32 row_count, u32 column_count)
 {
@@ -3379,7 +3465,7 @@ int msm_vidc_set_csc_custom_matrix(void *instance,
 	s32 csc_bias_payload[MAX_BIAS_COEFFS + 2];
 	s32 csc_limit_payload[MAX_LIMIT_COEFFS + 2];
 
-	if (!inst || !inst->capabilities || !inst->core) {
+	if (!inst || !inst->capabilities || !inst->core || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3469,7 +3555,7 @@ int msm_vidc_set_level(void *instance,
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 	u32 hfi_value = 0;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3493,7 +3579,7 @@ int msm_vidc_set_q16(void *instance,
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 	u32 hfi_value = 0;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3515,7 +3601,7 @@ int msm_vidc_set_u32(void *instance,
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 	u32 hfi_value;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3567,7 +3653,7 @@ int msm_vidc_set_s32(void *instance,
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 	s32 hfi_value = 0;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3596,6 +3682,8 @@ int msm_vidc_set_v4l2_properties(struct msm_vidc_inst *inst)
 
 	list_for_each_entry_safe(curr_node, tmp_node,
 			&inst->firmware.list, list) {
+		if (!is_valid_cap_id(curr_node->cap_id))
+			continue;
 
 		/*  cap_id's like PIX_FMT etc may not have set functions */
 		if (!capability->cap[curr_node->cap_id].set)
@@ -3620,6 +3708,9 @@ int msm_vidc_v4l2_menu_to_hfi(struct msm_vidc_inst *inst,
 	enum msm_vidc_inst_capability_type cap_id, u32 *value)
 {
 	struct msm_vidc_inst_capability *capability = inst->capabilities;
+
+	if (!capability || !is_valid_cap_id(cap_id))
+		return -EINVAL;
 
 	switch (capability->cap[cap_id].v4l2_id) {
 	case V4L2_CID_MPEG_VIDEO_H264_ENTROPY_MODE:
@@ -3654,6 +3745,9 @@ int msm_vidc_v4l2_to_hfi_enum(struct msm_vidc_inst *inst,
 	enum msm_vidc_inst_capability_type cap_id, u32 *value)
 {
 	struct msm_vidc_inst_capability *capability = inst->capabilities;
+
+	if (!capability || !is_valid_cap_id(cap_id))
+		return -EINVAL;
 
 	switch (capability->cap[cap_id].v4l2_id) {
 	case V4L2_CID_MPEG_VIDEO_BITRATE_MODE:
@@ -3766,7 +3860,7 @@ int msm_vidc_set_stage(void *instance,
 	struct msm_vidc_core *core;
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 
-	if (!inst || !inst->capabilities || !inst->core) {
+	if (!inst || !inst->capabilities || !inst->core || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3796,7 +3890,7 @@ int msm_vidc_set_pipe(void *instance,
 	struct msm_vidc_core *core;
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 
-	if (!inst || !inst->capabilities || !inst->core) {
+	if (!inst || !inst->capabilities || !inst->core || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
@@ -3825,7 +3919,7 @@ int msm_vidc_set_vui_timing_info(void *instance,
 	struct msm_vidc_inst *inst = (struct msm_vidc_inst *)instance;
 	u32 hfi_value;
 
-	if (!inst || !inst->capabilities) {
+	if (!inst || !inst->capabilities || !is_valid_cap_id(cap_id)) {
 		d_vpr_e("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}

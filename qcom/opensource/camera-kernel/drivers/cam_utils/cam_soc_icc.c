@@ -78,6 +78,7 @@ int cam_soc_bus_client_register(struct platform_device *pdev,
 {
 	struct cam_soc_bus_client *bus_client = NULL;
 	struct cam_soc_bus_client_data *bus_client_data = NULL;
+	struct device_node *np = pdev->dev.of_node;
 	int rc = 0;
 
 	bus_client = kzalloc(sizeof(struct cam_soc_bus_client), GFP_KERNEL);
@@ -100,11 +101,16 @@ int cam_soc_bus_client_register(struct platform_device *pdev,
 
 	bus_client->client_data = bus_client_data;
 	bus_client->common_data = common_data;
-	bus_client_data->icc_data = icc_get(&pdev->dev,
-		bus_client->common_data->src_id,
-		bus_client->common_data->dst_id);
+
+	if (dev_node)
+		pdev->dev.of_node = dev_node;
+	bus_client_data->icc_data = of_icc_get(&pdev->dev,
+		bus_client->common_data->name);
+	pdev->dev.of_node = np;
+
 	if (IS_ERR_OR_NULL(bus_client_data->icc_data)) {
-		CAM_ERR(CAM_UTIL, "failed in register bus client");
+		CAM_ERR(CAM_UTIL, "failed in register bus client for %s",
+			bus_client->common_data->name);
 		rc = -EINVAL;
 		goto error;
 	}
@@ -131,20 +137,24 @@ error:
 	*client = NULL;
 end:
 	return rc;
-
 }
 
 void cam_soc_bus_client_unregister(void **client)
 {
 	struct cam_soc_bus_client *bus_client =
 		(struct cam_soc_bus_client *) (*client);
-	struct cam_soc_bus_client_data *bus_client_data =
-		(struct cam_soc_bus_client_data *) bus_client->client_data;
+	struct cam_soc_bus_client_data *bus_client_data;
 
-	icc_put(bus_client_data->icc_data);
-	kfree(bus_client_data);
-	bus_client->client_data = NULL;
+	if (!bus_client)
+		return;
+
+	bus_client_data = (struct cam_soc_bus_client_data *) bus_client->client_data;
+	if (bus_client_data && bus_client_data->icc_data)
+		icc_put(bus_client_data->icc_data);
+	if (bus_client_data) {
+		kfree(bus_client_data);
+		bus_client->client_data = NULL;
+	}
 	kfree(bus_client);
 	*client = NULL;
-
 }

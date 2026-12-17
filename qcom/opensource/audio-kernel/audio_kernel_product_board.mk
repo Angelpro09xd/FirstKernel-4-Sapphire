@@ -115,6 +115,7 @@ PRODUCT_PACKAGES += $(KERNEL_MODULES_OUT)/q6_notifier_dlkm.ko\
         $(KERNEL_MODULES_OUT)/coupled_ssr_dlkm.ko
 endif   #msmnile
 endif
+
 ifeq ($(call is-board-platform-in-list,gen4), true)
 PRODUCT_PACKAGES += $(KERNEL_MODULES_OUT)/q6_notifier_dlkm.ko\
         $(KERNEL_MODULES_OUT)/spf_core_dlkm.ko \
@@ -131,3 +132,8 @@ PRODUCT_PACKAGES += $(KERNEL_MODULES_OUT)/q6_notifier_dlkm.ko\
         $(KERNEL_MODULES_OUT)/pinctrl_lpi_dlkm.ko \
         $(KERNEL_MODULES_OUT)/wcd9xxx_dlkm.ko
 endif   #gen4
+
+#ifdef OPLUS_ARCH_EXTENDS
+#add for oplus audio extends driver
+-include $(TOP)/vendor/qcom/opensource/audio-kernel/oplus/oplus_audio_kernel_product_board.mk
+#endif /* OPLUS_ARCH_EXTENDS */

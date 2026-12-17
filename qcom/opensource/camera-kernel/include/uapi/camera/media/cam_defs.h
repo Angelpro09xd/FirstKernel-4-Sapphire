@@ -60,6 +60,7 @@
 #define CAM_MAX_ACQ_RES    5
 #define CAM_MAX_HW_SPLIT   3
 
+/* OPLUS_FEATURE_CAMERA_COMMON disabled for tapas */
 
 /**
  * enum flush_type_t - Identifies the various flush types
@@ -70,9 +71,9 @@
  *
  */
 enum flush_type_t {
-	CAM_FLUSH_TYPE_REQ,
-	CAM_FLUSH_TYPE_ALL,
-	CAM_FLUSH_TYPE_MAX
+        CAM_FLUSH_TYPE_REQ,
+        CAM_FLUSH_TYPE_ALL,
+        CAM_FLUSH_TYPE_MAX
 };
 
 /**
@@ -85,17 +86,19 @@ enum flush_type_t {
  * @handle:             Control command payload
  */
 struct cam_control {
-	uint32_t        op_code;
-	uint32_t        size;
-	uint32_t        handle_type;
-	uint32_t        reserved;
-	uint64_t        handle;
+    uint32_t        op_code;
+    uint32_t        size;
+    uint32_t        handle_type;
+    uint32_t        reserved;
+    uint64_t        handle;
 };
 
 /* camera IOCTL */
 #define VIDIOC_CAM_CONTROL \
-	_IOWR('V', BASE_VIDIOC_PRIVATE, struct cam_control)
-
+    _IOWR('V', BASE_VIDIOC_PRIVATE, struct cam_control)
+/*add for AT test*/
+#define VIDIOC_CAM_FTM_POWNER_UP 0
+#define VIDIOC_CAM_FTM_POWNER_DOWN 1
 /**
  * struct cam_hw_version - Structure for HW version of camera devices
  *
@@ -105,10 +108,10 @@ struct cam_control {
  * @reserved : Reserved for 64 bit aligngment
  */
 struct cam_hw_version {
-	uint32_t major;
-	uint32_t minor;
-	uint32_t incr;
-	uint32_t reserved;
+    uint32_t major;
+    uint32_t minor;
+    uint32_t incr;
+    uint32_t reserved;
 };
 
 /**
@@ -119,8 +122,8 @@ struct cam_hw_version {
  *
  */
 struct cam_iommu_handle {
-	int32_t non_secure;
-	int32_t secure;
+    int32_t non_secure;
+    int32_t secure;
 };
 
 /* camera secure mode */
@@ -266,18 +269,18 @@ struct cam_iommu_handle {
  *
  */
 struct cam_plane_cfg {
-	uint32_t                width;
-	uint32_t                height;
-	uint32_t                plane_stride;
-	uint32_t                slice_height;
-	uint32_t                meta_stride;
-	uint32_t                meta_size;
-	uint32_t                meta_offset;
-	uint32_t                packer_config;
-	uint32_t                mode_config;
-	uint32_t                tile_config;
-	uint32_t                h_init;
-	uint32_t                v_init;
+    uint32_t                width;
+    uint32_t                height;
+    uint32_t                plane_stride;
+    uint32_t                slice_height;
+    uint32_t                meta_stride;
+    uint32_t                meta_size;
+    uint32_t                meta_offset;
+    uint32_t                packer_config;
+    uint32_t                mode_config;
+    uint32_t                tile_config;
+    uint32_t                h_init;
+    uint32_t                v_init;
 };
 
 /**
@@ -296,16 +299,16 @@ struct cam_plane_cfg {
  *
  */
 struct cam_ubwc_plane_cfg_v1 {
-	uint32_t                port_type;
-	uint32_t                meta_stride;
-	uint32_t                meta_size;
-	uint32_t                meta_offset;
-	uint32_t                packer_config;
-	uint32_t                mode_config_0;
-	uint32_t                mode_config_1;
-	uint32_t                tile_config;
-	uint32_t                h_init;
-	uint32_t                v_init;
+    uint32_t                port_type;
+    uint32_t                meta_stride;
+    uint32_t                meta_size;
+    uint32_t                meta_offset;
+    uint32_t                packer_config;
+    uint32_t                mode_config_0;
+    uint32_t                mode_config_1;
+    uint32_t                tile_config;
+    uint32_t                h_init;
+    uint32_t                v_init;
 };
 
 /**
@@ -329,24 +332,24 @@ struct cam_ubwc_plane_cfg_v1 {
  *
  */
 struct cam_ubwc_plane_cfg_v2 {
-	uint32_t                port_type;
-	uint32_t                meta_stride;
-	uint32_t                meta_size;
-	uint32_t                meta_offset;
-	uint32_t                packer_config;
-	uint32_t                mode_config_0;
-	uint32_t                mode_config_1;
-	uint32_t                tile_config;
-	uint32_t                h_init;
-	uint32_t                v_init;
-	uint32_t                static_ctrl;
-	uint32_t                ctrl_2;
-	uint32_t                stats_ctrl_2;
-	uint32_t                lossy_threshold_0;
-	uint32_t                lossy_threshold_1;
-	uint32_t                lossy_var_offset;
-	uint32_t                bandwidth_limit;
-	uint32_t                reserved[3];
+    uint32_t                port_type;
+    uint32_t                meta_stride;
+    uint32_t                meta_size;
+    uint32_t                meta_offset;
+    uint32_t                packer_config;
+    uint32_t                mode_config_0;
+    uint32_t                mode_config_1;
+    uint32_t                tile_config;
+    uint32_t                h_init;
+    uint32_t                v_init;
+    uint32_t                static_ctrl;
+    uint32_t                ctrl_2;
+    uint32_t                stats_ctrl_2;
+    uint32_t                lossy_threshold_0;
+    uint32_t                lossy_threshold_1;
+    uint32_t                lossy_var_offset;
+    uint32_t                bandwidth_limit;
+    uint32_t                reserved[3];
 };
 /**
  * struct cam_cmd_buf_desc - Command buffer descriptor
@@ -361,12 +364,12 @@ struct cam_ubwc_plane_cfg_v2 {
  *
  */
 struct cam_cmd_buf_desc {
-	int32_t                 mem_handle;
-	uint32_t                offset;
-	uint32_t                size;
-	uint32_t                length;
-	uint32_t                type;
-	uint32_t                meta_data;
+    int32_t                 mem_handle;
+    uint32_t                offset;
+    uint32_t                size;
+    uint32_t                length;
+    uint32_t                type;
+    uint32_t                meta_data;
 };
 
 /**
@@ -403,26 +406,26 @@ struct cam_cmd_buf_desc {
  *
  */
 struct cam_buf_io_cfg {
-	int32_t                         mem_handle[CAM_PACKET_MAX_PLANES];
-	uint32_t                        offsets[CAM_PACKET_MAX_PLANES];
-	struct cam_plane_cfg            planes[CAM_PACKET_MAX_PLANES];
-	uint32_t                        format;
-	uint32_t                        color_space;
-	uint32_t                        color_pattern;
-	uint32_t                        bpp;
-	uint32_t                        rotation;
-	uint32_t                        resource_type;
-	int32_t                         fence;
-	int32_t                         early_fence;
-	struct cam_cmd_buf_desc         aux_cmd_buf;
-	uint32_t                        direction;
-	uint32_t                        batch_size;
-	uint32_t                        subsample_pattern;
-	uint32_t                        subsample_period;
-	uint32_t                        framedrop_pattern;
-	uint32_t                        framedrop_period;
-	uint32_t                        flag;
-	uint32_t                        padding;
+    int32_t                         mem_handle[CAM_PACKET_MAX_PLANES];
+    uint32_t                        offsets[CAM_PACKET_MAX_PLANES];
+    struct cam_plane_cfg            planes[CAM_PACKET_MAX_PLANES];
+    uint32_t                        format;
+    uint32_t                        color_space;
+    uint32_t                        color_pattern;
+    uint32_t                        bpp;
+    uint32_t                        rotation;
+    uint32_t                        resource_type;
+    int32_t                         fence;
+    int32_t                         early_fence;
+    struct cam_cmd_buf_desc         aux_cmd_buf;
+    uint32_t                        direction;
+    uint32_t                        batch_size;
+    uint32_t                        subsample_pattern;
+    uint32_t                        subsample_period;
+    uint32_t                        framedrop_pattern;
+    uint32_t                        framedrop_period;
+    uint32_t                        flag;
+    uint32_t                        padding;
 };
 
 /**
@@ -436,11 +439,11 @@ struct cam_buf_io_cfg {
  *
  */
 struct cam_packet_header {
-	uint32_t                op_code;
-	uint32_t                size;
-	uint64_t                request_id;
-	uint32_t                flags;
-	uint32_t                padding;
+    uint32_t                op_code;
+    uint32_t                size;
+    uint64_t                request_id;
+    uint32_t                flags;
+    uint32_t                padding;
 };
 
 /**
@@ -453,10 +456,10 @@ struct cam_packet_header {
  *
  */
 struct cam_patch_desc {
-	int32_t                 dst_buf_hdl;
-	uint32_t                dst_offset;
-	int32_t                 src_buf_hdl;
-	uint32_t                src_offset;
+    int32_t                 dst_buf_hdl;
+    uint32_t                dst_offset;
+    int32_t                 src_buf_hdl;
+    uint32_t                src_offset;
 };
 
 /**
@@ -477,16 +480,16 @@ struct cam_patch_desc {
  *
  */
 struct cam_packet {
-	struct cam_packet_header        header;
-	uint32_t                        cmd_buf_offset;
-	uint32_t                        num_cmd_buf;
-	uint32_t                        io_configs_offset;
-	uint32_t                        num_io_configs;
-	uint32_t                        patch_offset;
-	uint32_t                        num_patches;
-	uint32_t                        kmd_cmd_buf_index;
-	uint32_t                        kmd_cmd_buf_offset;
-	uint64_t                        payload[1];
+    struct cam_packet_header        header;
+    uint32_t                        cmd_buf_offset;
+    uint32_t                        num_cmd_buf;
+    uint32_t                        io_configs_offset;
+    uint32_t                        num_io_configs;
+    uint32_t                        patch_offset;
+    uint32_t                        num_patches;
+    uint32_t                        kmd_cmd_buf_index;
+    uint32_t                        kmd_cmd_buf_offset;
+    uint64_t                        payload[1];
 
 };
 
@@ -497,8 +500,8 @@ struct cam_packet {
  * @dev_handle:                 Device handle for the release
  */
 struct cam_release_dev_cmd {
-	int32_t                 session_handle;
-	int32_t                 dev_handle;
+    int32_t                 session_handle;
+    int32_t                 dev_handle;
 };
 
 /**
@@ -509,8 +512,8 @@ struct cam_release_dev_cmd {
  *
  */
 struct cam_start_stop_dev_cmd {
-	int32_t                 session_handle;
-	int32_t                 dev_handle;
+    int32_t                 session_handle;
+    int32_t                 dev_handle;
 };
 
 /**
@@ -524,10 +527,10 @@ struct cam_start_stop_dev_cmd {
  *
  */
 struct cam_config_dev_cmd {
-	int32_t                 session_handle;
-	int32_t                 dev_handle;
-	uint64_t                offset;
-	uint64_t                packet_handle;
+    int32_t                 session_handle;
+    int32_t                 dev_handle;
+    uint64_t                offset;
+    uint64_t                packet_handle;
 };
 
 /**
@@ -539,9 +542,9 @@ struct cam_config_dev_cmd {
  *
  */
 struct cam_query_cap_cmd {
-	uint32_t        size;
-	uint32_t        handle_type;
-	uint64_t        caps_handle;
+    uint32_t        size;
+    uint32_t        handle_type;
+    uint64_t        caps_handle;
 };
 
 /**
@@ -558,11 +561,11 @@ struct cam_query_cap_cmd {
  *
  */
 struct cam_acquire_dev_cmd {
-	int32_t         session_handle;
-	int32_t         dev_handle;
-	uint32_t        handle_type;
-	uint32_t        num_resources;
-	uint64_t        resource_hdl;
+    int32_t         session_handle;
+    int32_t         dev_handle;
+    uint32_t        handle_type;
+    uint32_t        num_resources;
+    uint64_t        resource_hdl;
 };
 
 /*
@@ -602,13 +605,13 @@ struct cam_acquire_dev_cmd {
  *                      resource data.
  */
 struct cam_acquire_hw_cmd_v1 {
-	uint32_t        struct_version;
-	uint32_t        reserved;
-	int32_t         session_handle;
-	int32_t         dev_handle;
-	uint32_t        handle_type;
-	uint32_t        data_size;
-	uint64_t        resource_hdl;
+    uint32_t        struct_version;
+    uint32_t        reserved;
+    int32_t         session_handle;
+    int32_t         dev_handle;
+    uint32_t        handle_type;
+    uint32_t        data_size;
+    uint64_t        resource_hdl;
 };
 
 /**
@@ -621,9 +624,9 @@ struct cam_acquire_hw_cmd_v1 {
  * valid_acquired_hw:   Valid num of acquired hardware
  */
 struct cam_acquired_hw_info {
-	uint32_t    acquired_hw_id[CAM_MAX_ACQ_RES];
-	uint32_t    acquired_hw_path[CAM_MAX_ACQ_RES][CAM_MAX_HW_SPLIT];
-	uint32_t    valid_acquired_hw;
+    uint32_t    acquired_hw_id[CAM_MAX_ACQ_RES];
+    uint32_t    acquired_hw_path[CAM_MAX_ACQ_RES][CAM_MAX_HW_SPLIT];
+    uint32_t    valid_acquired_hw;
 };
 
 /**
@@ -646,14 +649,14 @@ struct cam_acquired_hw_info {
  *                      resource data.
  */
 struct cam_acquire_hw_cmd_v2 {
-	uint32_t                    struct_version;
-	uint32_t                    reserved;
-	int32_t                     session_handle;
-	int32_t                     dev_handle;
-	uint32_t                    handle_type;
-	uint32_t                    data_size;
-	uint64_t                    resource_hdl;
-	struct cam_acquired_hw_info hw_info;
+    uint32_t                    struct_version;
+    uint32_t                    reserved;
+    int32_t                     session_handle;
+    int32_t                     dev_handle;
+    uint32_t                    handle_type;
+    uint32_t                    data_size;
+    uint64_t                    resource_hdl;
+    struct cam_acquired_hw_info hw_info;
 };
 
 #define CAM_RELEASE_HW_STRUCT_VERSION_1           1
@@ -672,10 +675,10 @@ struct cam_acquire_hw_cmd_v2 {
  * @dev_handle:         Device handle for the release
  */
 struct cam_release_hw_cmd_v1 {
-	uint32_t                struct_version;
-	uint32_t                reserved;
-	int32_t                 session_handle;
-	int32_t                 dev_handle;
+    uint32_t                struct_version;
+    uint32_t                reserved;
+    int32_t                 session_handle;
+    int32_t                 dev_handle;
 };
 
 /**
@@ -692,12 +695,12 @@ struct cam_release_hw_cmd_v1 {
  *
  */
 struct cam_flush_dev_cmd {
-	uint64_t       version;
-	int32_t        session_handle;
-	int32_t        dev_handle;
-	uint32_t       flush_type;
-	uint32_t       reserved;
-	int64_t        req_id;
+    uint64_t       version;
+    int32_t        session_handle;
+    int32_t        dev_handle;
+    uint32_t       flush_type;
+    uint32_t       reserved;
+    int64_t        req_id;
 };
 
 /**
@@ -712,10 +715,10 @@ struct cam_flush_dev_cmd {
  *
  */
 struct cam_ubwc_config {
-	uint32_t   api_version;
-	uint32_t   num_ports;
-	struct cam_ubwc_plane_cfg_v1
-		   ubwc_plane_cfg[1][CAM_PACKET_MAX_PLANES - 1];
+    uint32_t   api_version;
+    uint32_t   num_ports;
+    struct cam_ubwc_plane_cfg_v1
+           ubwc_plane_cfg[1][CAM_PACKET_MAX_PLANES - 1];
 };
 
 /**
@@ -730,10 +733,10 @@ struct cam_ubwc_config {
  *
  */
 struct cam_ubwc_config_v2 {
-	uint32_t   api_version;
-	uint32_t   num_ports;
-	struct cam_ubwc_plane_cfg_v2
-	   ubwc_plane_cfg[1][CAM_PACKET_MAX_PLANES - 1];
+    uint32_t   api_version;
+    uint32_t   num_ports;
+    struct cam_ubwc_plane_cfg_v2
+       ubwc_plane_cfg[1][CAM_PACKET_MAX_PLANES - 1];
 };
 
 /**
@@ -746,10 +749,10 @@ struct cam_ubwc_config_v2 {
  * @flags      : Flags if any
  */
 struct cam_cmd_mem_region_info {
-	int32_t   mem_handle;
-	uint32_t  offset;
-	uint32_t  size;
-	uint32_t  flags;
+    int32_t   mem_handle;
+    uint32_t  offset;
+    uint32_t  size;
+    uint32_t  flags;
 };
 
 /**
@@ -762,9 +765,9 @@ struct cam_cmd_mem_region_info {
  * @map_info_array : Array of all the regions
  */
 struct cam_cmd_mem_regions {
-	uint32_t version;
-	uint32_t num_regions;
-	struct cam_cmd_mem_region_info map_info_array[1];
+    uint32_t version;
+    uint32_t num_regions;
+    struct cam_cmd_mem_region_info map_info_array[1];
 };
 
 /**
@@ -774,8 +777,8 @@ struct cam_cmd_mem_regions {
  * @value                : Register value to write
  */
 struct cam_reg_write_desc {
-	uint32_t   offset;
-	uint32_t   value;
+    uint32_t   offset;
+    uint32_t   value;
 };
 
 /**
@@ -785,8 +788,8 @@ struct cam_reg_write_desc {
  * @num_values           : Number of values to read
  */
 struct cam_reg_range_read_desc {
-	uint32_t   offset;
-	uint32_t   num_values;
+    uint32_t   offset;
+    uint32_t   num_values;
 };
 
 /**
@@ -800,13 +803,13 @@ struct cam_reg_range_read_desc {
  * @post_read_config     : Registers to write after reading DMI data
  */
 struct cam_dmi_read_desc {
-	uint32_t                         num_pre_writes;
-	uint32_t                         num_post_writes;
-	struct cam_reg_write_desc        pre_read_config[
-						CAM_REG_DUMP_DMI_CONFIG_MAX];
-	struct cam_reg_range_read_desc   dmi_data_read;
-	struct cam_reg_write_desc        post_read_config[
-						CAM_REG_DUMP_DMI_CONFIG_MAX];
+    uint32_t                         num_pre_writes;
+    uint32_t                         num_post_writes;
+    struct cam_reg_write_desc        pre_read_config[
+                        CAM_REG_DUMP_DMI_CONFIG_MAX];
+    struct cam_reg_range_read_desc   dmi_data_read;
+    struct cam_reg_write_desc        post_read_config[
+                        CAM_REG_DUMP_DMI_CONFIG_MAX];
 };
 
 /**
@@ -818,12 +821,12 @@ struct cam_dmi_read_desc {
  * @dmi_read             : DMI data to read
  */
 struct cam_reg_read_info {
-	uint32_t                                type;
-	uint32_t                                reserved;
-	union {
-		struct cam_reg_range_read_desc  reg_read;
-		struct cam_dmi_read_desc        dmi_read;
-	};
+    uint32_t                                type;
+    uint32_t                                reserved;
+    union {
+        struct cam_reg_range_read_desc  reg_read;
+        struct cam_dmi_read_desc        dmi_read;
+    };
 };
 
 /**
@@ -834,9 +837,9 @@ struct cam_reg_read_info {
  * @dump_data            : Register dump data
  */
 struct cam_reg_dump_out_buffer {
-	uint64_t   req_id;
-	uint32_t   bytes_written;
-	uint32_t   dump_data[1];
+    uint64_t   req_id;
+    uint32_t   bytes_written;
+    uint32_t   dump_data[1];
 };
 
 /**
@@ -850,11 +853,11 @@ struct cam_reg_dump_out_buffer {
  * @read_range           : Read range info
  */
 struct cam_reg_dump_desc {
-	uint32_t                   reg_base_type;
-	uint32_t                   dump_buffer_offset;
-	uint32_t                   dump_buffer_size;
-	uint32_t                   num_read_range;
-	struct cam_reg_read_info   read_range[1];
+    uint32_t                   reg_base_type;
+    uint32_t                   dump_buffer_offset;
+    uint32_t                   dump_buffer_size;
+    uint32_t                   num_read_range;
+    struct cam_reg_read_info   read_range[1];
 };
 
 /**
@@ -865,8 +868,8 @@ struct cam_reg_dump_desc {
  *                         (cam_reg_dump_desc)
  */
 struct cam_reg_dump_input_info {
-	uint32_t                   num_dump_sets;
-	uint32_t                   dump_set_offsets[1];
+    uint32_t                   num_dump_sets;
+    uint32_t                   dump_set_offsets[1];
 };
 
 /**
@@ -882,13 +885,16 @@ struct cam_reg_dump_input_info {
  * @dev_handle     : Device Handle
  */
 struct cam_dump_req_cmd {
-	uint64_t       issue_req_id;
-	size_t         offset;
-	uint32_t       buf_handle;
-	uint32_t       error_type;
-	int32_t        session_handle;
-	int32_t        link_hdl;
-	int32_t        dev_handle;
+    uint64_t       issue_req_id;
+    size_t         offset;
+    uint32_t       buf_handle;
+    uint32_t       error_type;
+    int32_t        session_handle;
+    int32_t        link_hdl;
+    int32_t        dev_handle;
 };
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+    #include "oplus/media/oplus_cam_defs.h"
+#endif
 #endif /* __UAPI_CAM_DEFS_H__ */

@@ -20,6 +20,9 @@
 #include "dsi_ctrl.h"
 #include "dsi_phy.h"
 #include "dsi_panel.h"
+#ifdef OPLUS_FEATURE_DISPLAY
+#include "../oplus/oplus_dsi_support.h"
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 #define MAX_DSI_CTRLS_PER_DISPLAY             2
 #define DSI_CLIENT_NAME_SIZE		20
@@ -304,10 +307,22 @@ struct dsi_display {
 	struct dsi_panel_cmd_set cmd_set;
 
 	bool enabled;
+
+#ifdef OPLUS_FEATURE_DISPLAY
+	struct mutex dspp_lock;
+	u32 panel_id_da;
+	u32 panel_id_db;
+	u32 panel_id_dc;
+#endif /* OPLUS_FEATURE_DISPLAY */
+#if defined(CONFIG_PXLW_IRIS)
+	u32 off;
+	u32 cnt;
+	u8 cmd_data_type;
+#endif
 };
 
 int dsi_display_dev_probe(struct platform_device *pdev);
-int dsi_display_dev_remove(struct platform_device *pdev);
+void dsi_display_dev_remove(struct platform_device *pdev);
 
 /**
  * dsi_display_get_num_of_displays() - returns number of display devices
@@ -640,6 +655,8 @@ int dsi_display_unprepare(struct dsi_display *display);
 
 int dsi_display_set_ulp_load(struct dsi_display *display, bool enable);
 int dsi_display_set_tpg_state(struct dsi_display *display, bool enable);
+int dsi_display_override_dma_cmd_trig(struct dsi_display *display,
+		enum dsi_trigger_type type);
 
 int dsi_display_clock_gate(struct dsi_display *display, bool enable);
 int dsi_dispaly_static_frame(struct dsi_display *display, bool enable);
@@ -786,6 +803,17 @@ enum dsi_pixel_format dsi_display_get_dst_format(
  */
 int dsi_display_cont_splash_config(void *display);
 
+#ifdef OPLUS_FEATURE_DISPLAY
+struct dsi_display *get_main_display(void);
+
+struct dsi_display *get_sec_display(void);
+
+/* Add for implement panel register read */
+int dsi_host_alloc_cmd_tx_buffer(struct dsi_display *display);
+int dsi_display_cmd_engine_enable(struct dsi_display *display);
+int dsi_display_cmd_engine_disable(struct dsi_display *display);
+#endif /* OPLUS_FEATURE_DISPLAY */
+
 /**
  * dsi_display_cont_splash_res_disable() - Disable resource votes added in probe
  * @display:    Pointer to dsi display
@@ -846,11 +874,6 @@ bool dsi_display_mode_match(const struct dsi_display_mode *mode1,
  */
 int dsi_display_update_transfer_time(void *display, u32 transfer_time);
 
-/* LQ.LCM - 2023.2.7 - transplant mi disp from zeus start */
-char *mi_dsi_display_get_cmdline_panel_info(struct dsi_display *display);
-int dsi_display_cmd_rx(struct dsi_display *display, struct dsi_cmd_desc *cmd);
-int dsi_display_ctrl_get_host_init_state(struct dsi_display *dsi_display, bool *state);
-/* 2023.2.7 - end modify */
 /**
  * dsi_display_set_clk_src() - set the clocks source
  * @display:         handle to display

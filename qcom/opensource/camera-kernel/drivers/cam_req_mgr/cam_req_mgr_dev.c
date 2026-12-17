@@ -11,7 +11,7 @@
 #include <linux/types.h>
 #include <linux/rwsem.h>
 
-#include <mm/slab.h>
+/* #include <mm/slab.h> */
 
 #include <media/v4l2-fh.h>
 #include <media/v4l2-device.h>
@@ -28,7 +28,12 @@
 #include "cam_debug_util.h"
 #include "cam_common_util.h"
 
-#define CAM_REQ_MGR_EVENT_MAX 120
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include "oplus_cam_kevent_fb.h"
+#define CAM_REQ_MGR_EVENT_MAX 256
+#else
+#define CAM_REQ_MGR_EVENT_MAX 30
+#endif
 
 static struct cam_req_mgr_device g_dev;
 struct kmem_cache *g_cam_req_mgr_timer_cachep;
@@ -48,7 +53,7 @@ static int cam_media_device_setup(struct device *dev)
 
 	media_device_init(g_dev.v4l2_dev->mdev);
 	g_dev.v4l2_dev->mdev->dev = dev;
-	strlcpy(g_dev.v4l2_dev->mdev->model, CAM_REQ_MGR_VNODE_NAME,
+	strscpy(g_dev.v4l2_dev->mdev->model, CAM_REQ_MGR_VNODE_NAME,
 		sizeof(g_dev.v4l2_dev->mdev->model));
 
 	rc = media_device_register(g_dev.v4l2_dev->mdev);
@@ -604,7 +609,7 @@ static int cam_video_device_setup(void)
 
 	g_dev.video->v4l2_dev = g_dev.v4l2_dev;
 
-	strlcpy(g_dev.video->name, "cam-req-mgr",
+	strscpy(g_dev.video->name, "cam-req-mgr",
 		sizeof(g_dev.video->name));
 	g_dev.video->release = video_device_release;
 	g_dev.video->fops = &g_cam_fops;
@@ -720,7 +725,7 @@ int cam_register_subdev(struct cam_subdev *csd)
 	sd = &csd->sd;
 	v4l2_subdev_init(sd, csd->ops);
 	sd->internal_ops = csd->internal_ops;
-	snprintf(sd->name, V4L2_SUBDEV_NAME_SIZE, "%s", csd->name);
+	snprintf(sd->name, sizeof(sd->name), "%s", csd->name);
 	v4l2_set_subdevdata(sd, csd->token);
 
 	sd->flags = csd->sd_flags;
@@ -780,7 +785,7 @@ int cam_unregister_subdev(struct cam_subdev *csd)
 }
 EXPORT_SYMBOL(cam_unregister_subdev);
 
-static int cam_req_mgr_remove(struct platform_device *pdev)
+static void cam_req_mgr_remove(struct platform_device *pdev)
 {
 	cam_req_mgr_core_device_deinit();
 	cam_req_mgr_util_deinit();
@@ -789,8 +794,6 @@ static int cam_req_mgr_remove(struct platform_device *pdev)
 	cam_v4l2_device_cleanup();
 	mutex_destroy(&g_dev.dev_lock);
 	g_dev.state = false;
-
-	return 0;
 }
 
 static int cam_req_mgr_probe(struct platform_device *pdev)
@@ -836,7 +839,7 @@ static int cam_req_mgr_probe(struct platform_device *pdev)
 				"Failed to create kmem_cache for crm_timer");
 		else
 			CAM_DBG(CAM_CRM, "Name : %s",
-				g_cam_req_mgr_timer_cachep->name);
+				"crm_timer");
 	}
 
 	g_dev.state = true;
@@ -874,6 +877,9 @@ static struct platform_driver cam_req_mgr_driver = {
 
 int cam_req_mgr_init(void)
 {
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	cam_event_proc_init();
+#endif
 	return platform_driver_register(&cam_req_mgr_driver);
 }
 EXPORT_SYMBOL(cam_req_mgr_init);
@@ -881,6 +887,9 @@ EXPORT_SYMBOL(cam_req_mgr_init);
 void cam_req_mgr_exit(void)
 {
 	platform_driver_unregister(&cam_req_mgr_driver);
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	cam_event_proc_exit();
+#endif
 }
 
 MODULE_DESCRIPTION("Camera Request Manager");

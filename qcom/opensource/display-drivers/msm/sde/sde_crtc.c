@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2022, 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2014-2021 The Linux Foundation. All rights reserved.
  * Copyright (C) 2013 Red Hat
  * Author: Rob Clark <robdclark@gmail.com>
@@ -34,7 +34,6 @@
 #include "sde_hw_ctl.h"
 #include "sde_hw_dspp.h"
 #include "sde_crtc.h"
-#include "mi_disp_event.h"
 #include "sde_plane.h"
 #include "sde_hw_util.h"
 #include "sde_hw_catalog.h"
@@ -47,12 +46,31 @@
 #include "sde_trace.h"
 #include "msm_drv.h"
 #include "sde_vm.h"
+#ifdef OPLUS_FEATURE_DISPLAY
+#include "../oplus/oplus_display_interface.h"
+#include "../oplus/oplus_display_private_api.h"
+extern void oplus_sde_cp_crtc_apply_properties(struct drm_crtc *crtc,
+	struct drm_encoder *encoder);
+extern void oplus_sde_cp_crtc_pcc_change(struct drm_crtc *crtc_drm);
+#endif /* OPLUS_FEATURE_DISPLAY */
+
+#ifdef OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT
+#include "../oplus/oplus_onscreenfingerprint.h"
+#endif /* OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT */
+
+#if defined(CONFIG_PXLW_IRIS)
+#include "dsi_iris_api.h"
+extern u32 iris_pq_disable;
+#endif
 
 #define SDE_PSTATES_MAX (SDE_STAGE_MAX * 4)
 #define SDE_MULTIRECT_PLANE_MAX (SDE_STAGE_MAX * 2)
 
 /* Max number of planes with hw fences within one commit */
 #define MAX_HW_FENCES SDE_MULTIRECT_PLANE_MAX
+
+/* Wait for at most 2 vsync for spec fence bind */
+#define SPEC_FENCE_TIMEOUT_MS 84
 
 struct sde_crtc_custom_events {
 	u32 event;
@@ -131,6 +149,9 @@ static void sde_crtc_install_noise_layer_properties(struct sde_crtc *sde_crtc,
 		struct sde_mdss_cfg *catalog, struct sde_kms_info *info);
 static void sde_cp_crtc_apply_noise(struct drm_crtc *crtc,
 		struct drm_crtc_state *state);
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+int iris_backlight_update;
+#endif
 
 static inline struct sde_kms *_sde_crtc_get_kms(struct drm_crtc *crtc)
 {
@@ -262,6 +283,14 @@ void sde_crtc_get_resolution(struct drm_crtc *crtc, struct drm_crtc_state *crtc_
 		*height = mode->vdisplay;
 	}
 }
+
+#ifdef OPLUS_FEATURE_DISPLAY
+struct sde_kms *_sde_crtc_get_kms_(struct drm_crtc *crtc)
+{
+	return _sde_crtc_get_kms(crtc);
+}
+EXPORT_SYMBOL(_sde_crtc_get_kms_);
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 /**
  * sde_crtc_calc_fps() - Calculates fps value.
@@ -2990,7 +3019,8 @@ static void sde_crtc_vblank_cb(void *data, ktime_t ts)
 		sde_crtc->vblank_cb_count++;
 
 	sde_crtc->vblank_last_cb_time = ts;
-	sysfs_notify_dirent(sde_crtc->vsync_event_sf);
+	if (sde_crtc->vsync_event_sf)
+		sysfs_notify_dirent(sde_crtc->vsync_event_sf);
 
 	drm_crtc_handle_vblank(crtc);
 	DRM_DEBUG_VBL("crtc%d, ts:%llu\n", crtc->base.id, ktime_to_us(ts));
@@ -3104,12 +3134,6 @@ static void sde_crtc_frame_event_work(struct kthread_work *work)
 					| SDE_ENCODER_FRAME_EVENT_PANEL_DEAD
 					| SDE_ENCODER_FRAME_EVENT_DONE))) {
 		if (atomic_read(&sde_crtc->frame_pending) < 1) {
-			struct mi_event_info mi_event = {
-				.event_type = MI_EVENT_INVALID_FRAME_PENDING,
-				.event_type_param1 = atomic_read(&sde_crtc->frame_pending),
-			};
-
-			mi_disp_mievent_int(MI_DISP_PRIMARY, &mi_event);
 			/* this should not happen */
 			SDE_ERROR("crtc%d ts:%lld invalid frame_pending:%d\n",
 					crtc->base.id,
@@ -3329,10 +3353,35 @@ static int _sde_crtc_set_dest_scaler(struct sde_crtc *sde_crtc,
 		return 0;
 	}
 
-	if (copy_from_user(&ds_data, usr_ptr, sizeof(ds_data))) {
-		SDE_ERROR("%s:failed to copy dest scaler data from user\n",
-			sde_crtc->name);
-		return -EINVAL;
+	{
+		/* Device compatibility. */
+		struct k618_ds_cfg_515 {
+			__u32 flags;
+			__u32 index;
+			__u32 lm_width;
+			__u32 lm_height;
+			__u64 scaler_cfg;
+		};
+		struct {
+			__u32 num_dest_scaler;
+			struct k618_ds_cfg_515 ds_cfg[SDE_MAX_DS_COUNT];
+		} ds_515;
+		int k;
+
+		if (copy_from_user(&ds_515, usr_ptr, sizeof(ds_515))) {
+			SDE_ERROR("%s:failed to copy dest scaler data from user\n",
+				sde_crtc->name);
+			return -EINVAL;
+		}
+		memset(&ds_data, 0, sizeof(ds_data));
+		ds_data.num_dest_scaler = ds_515.num_dest_scaler;
+		for (k = 0; k < SDE_MAX_DS_COUNT; k++) {
+			ds_data.ds_cfg[k].flags = ds_515.ds_cfg[k].flags;
+			ds_data.ds_cfg[k].index = ds_515.ds_cfg[k].index;
+			ds_data.ds_cfg[k].lm_width = ds_515.ds_cfg[k].lm_width;
+			ds_data.ds_cfg[k].lm_height = ds_515.ds_cfg[k].lm_height;
+			ds_data.ds_cfg[k].scaler_cfg = ds_515.ds_cfg[k].scaler_cfg;
+		}
 	}
 
 	count = ds_data.num_dest_scaler;
@@ -3661,6 +3710,12 @@ static int _sde_crtc_check_dest_scaler_data(struct drm_crtc *crtc,
 		goto err;
 
 disable:
+#if defined(CONFIG_PXLW_IRIS)
+	if (iris_is_chip_supported() && (iris_pq_disable > 0)) {
+		//need to disable detail enhancer in dual memc
+		_sde_crtc_check_dest_scaler_data_disable(crtc, cstate, 0);
+	} else
+#endif
 	_sde_crtc_check_dest_scaler_data_disable(crtc, cstate, num_ds_enable);
 	return 0;
 
@@ -3704,9 +3759,11 @@ static struct dma_fence *_sde_plane_get_input_hw_fence(struct drm_plane *plane)
 		if (fence->flags & BIT(MSM_HW_FENCE_FLAG_ENABLED_BIT)) {
 			input_hw_fence = fence;
 
+			rcu_read_lock();
 			SDE_DEBUG("input hwfence ctx:%llu seqno:%llu f:0x%lx timeline:%s\n",
 				fence->context, fence->seqno, fence->flags,
-				fence->ops->get_timeline_name(fence));
+				dma_fence_timeline_name(fence));
+			rcu_read_unlock();
 		}
 
 		SDE_EVT32_VERBOSE(DRMID(plane), fence->flags);
@@ -4076,6 +4133,10 @@ static void _sde_crtc_atomic_begin(struct drm_crtc *crtc,
 	bool cont_splash_enabled = false;
 	size_t i;
 
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+	iris_backlight_update = 1;
+#endif
+
 	if (!crtc->state->enable) {
 		SDE_DEBUG("crtc%d -> enable %d, skip atomic_begin\n",
 				crtc->base.id, crtc->state->enable);
@@ -4151,8 +4212,20 @@ static void _sde_crtc_atomic_begin(struct drm_crtc *crtc,
 			cont_splash_enabled = true;
 	}
 
+#ifdef OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT
+	if (oplus_ofp_is_supported()) {
+		if (oplus_ofp_need_pcc_change(sde_crtc)) {
+			oplus_sde_cp_crtc_pcc_change(crtc);
+		}
+	}
+#endif /* OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT */
+
 	if (sde_kms_is_cp_operation_allowed(sde_kms))
+#ifndef OPLUS_FEATURE_DISPLAY
 		sde_cp_crtc_apply_properties(crtc);
+#else
+		oplus_sde_cp_crtc_apply_properties(crtc, encoder);
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 	if (!sde_crtc->enabled)
 		sde_cp_crtc_mark_features_dirty(crtc);
@@ -4774,9 +4847,12 @@ static void _sde_crtc_reserve_resource(struct drm_crtc *crtc, struct drm_connect
 	encoder = conn->state->best_encoder;
 	if (!sde_encoder_is_built_in_display(encoder))
 		return;
-
-	if (sde_encoder_check_curr_mode(encoder, MSM_DISPLAY_CMD_MODE))
-		sde_encoder_get_transfer_time(encoder, &min_transfer_time);
+#if defined(CONFIG_PXLW_IRIS)
+	if (!iris_is_chip_supported()) {
+		if (sde_encoder_check_curr_mode(encoder, MSM_DISPLAY_CMD_MODE))
+			sde_encoder_get_transfer_time(encoder, &min_transfer_time);
+	}
+#endif
 
 	if (min_transfer_time)
 		updated_fps = DIV_ROUND_UP(1000000, min_transfer_time);
@@ -6553,6 +6629,10 @@ static void sde_crtc_install_properties(struct drm_crtc *crtc,
 			ARRAY_SIZE(e_secure_level), 0,
 			CRTC_PROP_SECURITY_LEVEL);
 
+#ifdef OPLUS_FEATURE_DISPLAY
+	msm_property_install_range(&sde_crtc->property_info,"CRTC_CUST",
+		0x0, 0, INT_MAX, 0, CRTC_PROP_CUSTOM);
+#endif /* OPLUS_FEATURE_DISPLAY */
 	if (test_bit(SDE_SYS_CACHE_DISP, catalog->sde_sys_cache_type_map))
 		msm_property_install_enum(&sde_crtc->property_info, "cache_state",
 			0x0, 0, e_cache_state,
@@ -6562,8 +6642,13 @@ static void sde_crtc_install_properties(struct drm_crtc *crtc,
 	if (test_bit(SDE_FEATURE_DIM_LAYER, catalog->features)) {
 		msm_property_install_volatile_range(&sde_crtc->property_info,
 			"dim_layer_v1", 0x0, 0, ~0, 0, CRTC_PROP_DIM_LAYER_V1);
+#ifdef OPLUS_FEATURE_DISPLAY
+		sde_kms_info_add_keyint(info, "dim_layer_v1_max_layers",
+				SDE_MAX_DIM_LAYERS-1);
+#else /* OPLUS_FEATURE_DISPLAY */
 		sde_kms_info_add_keyint(info, "dim_layer_v1_max_layers",
 				SDE_MAX_DIM_LAYERS);
+#endif /* OPLUS_FEATURE_DISPLAY */
 	}
 
 	if (catalog->mdp[0].has_dest_scaler)
@@ -6689,16 +6774,28 @@ static int sde_crtc_atomic_set_property(struct drm_crtc *crtc,
 	int idx, ret;
 	uint64_t fence_user_fd;
 	uint64_t __user prev_user_fd;
+#ifdef OPLUS_FEATURE_DISPLAY
+	struct msm_drm_private *priv;
 
+	if (!crtc || !state || !property || !crtc->dev || !crtc->dev->dev_private) {
+		SDE_ERROR("invalid argument(s)\n");
+		return -EINVAL;
+	}
+	priv = crtc->dev->dev_private;
+#else /* OPLUS_FEATURE_DISPLAY */
 	if (!crtc || !state || !property) {
 		SDE_ERROR("invalid argument(s)\n");
 		return -EINVAL;
 	}
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 	sde_crtc = to_sde_crtc(crtc);
 	cstate = to_sde_crtc_state(state);
 
 	SDE_ATRACE_BEGIN("sde_crtc_atomic_set_property");
+#ifdef OPLUS_FEATURE_DISPLAY
+	mutex_lock(&priv->dspp_lock);
+#endif /* OPLUS_FEATURE_DISPLAY */
 	/* check with cp property system first */
 	ret = sde_cp_crtc_set_property(crtc, state, property, val);
 	if (ret != -ENOENT)
@@ -6805,6 +6902,9 @@ exit:
 				property->base.id, val);
 	}
 
+#ifdef OPLUS_FEATURE_DISPLAY
+	mutex_unlock(&priv->dspp_lock);
+#endif /* OPLUS_FEATURE_DISPLAY */
 	SDE_ATRACE_END("sde_crtc_atomic_set_property");
 	return ret;
 }

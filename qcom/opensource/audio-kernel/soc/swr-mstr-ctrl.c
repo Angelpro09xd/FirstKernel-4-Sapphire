@@ -27,6 +27,9 @@
 #include "swr-slave-registers.h"
 #include <dsp/digital-cdc-rsc-mgr.h>
 #include "swr-mstr-ctrl.h"
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+#include "feedback/oplus_audio_kernel_fb.h"
+#endif
 
 #define SWR_NUM_PORTS    4 /* TODO - Get this info from DT */
 
@@ -321,8 +324,11 @@ static ssize_t swrm_debug_peek_write(struct file *file, const char __user *ubuf,
 
 	lbuf[count] = '\0';
 	rc = get_parameters(lbuf, param, 1);
-	if ((param[0] <= SWRM_MAX_REGISTER) && (rc == 0))
-		swrm->read_data = swr_master_read(swrm, param[0]);
+	if ((param[0] <= SWRM_MAX_REGISTER) && (rc == 0)) {
+		//Check the register address, modifications for fixing crash issue
+		if (!(param[0] % 4))
+			swrm->read_data = swr_master_read(swrm, param[0]);
+	}
 	else
 		rc = -EINVAL;
 
@@ -360,7 +366,9 @@ static ssize_t swrm_debug_write(struct file *file,
 	rc = get_parameters(lbuf, param, 2);
 	if ((param[0] <= SWRM_MAX_REGISTER) &&
 		(param[1] <= 0xFFFFFFFF) &&
-		(rc == 0))
+		(rc == 0) &&
+		//Check the register address, modification for fixing crash issue
+		!(param[0] % 4))
 		swr_master_write(swrm, param[0], param[1]);
 	else
 		rc = -EINVAL;
@@ -803,6 +811,22 @@ static int swrm_pcm_port_config(struct swr_mstr_ctrl *swrm, u8 port_num,
 	swr_master_write(swrm, reg_addr, reg_val);
 	dev_dbg(swrm->dev, "%s : pcm port %s, reg_val = %d, for addr %x\n",
 			__func__, enable ? "Enabled" : "disabled", reg_val, reg_addr);
+
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Modify for fix noise, case 05404028 */
+	if (enable) {
+		if (swrm->pcm_enable_count == 0) {
+			reg_val |= SWRM_COMP_FEATURE_CFG_PCM_EN_MASK;
+			swr_master_write(swrm, SWRM_COMP_FEATURE_CFG, reg_val);
+		}
+		swrm->pcm_enable_count++;
+	} else {
+		if (swrm->pcm_enable_count > 0)
+			swrm->pcm_enable_count--;
+		if (swrm->pcm_enable_count == 0)
+			swr_master_write(swrm, SWRM_COMP_FEATURE_CFG, reg_val);
+	}
+	#endif /* OPLUS_ARCH_EXTENDS */
 	return 0;
 }
 
@@ -872,9 +896,17 @@ static void swrm_wait_for_fifo_avail(struct swr_mstr_ctrl *swrm, int swrm_rd_wr)
 					break;
 			}
 		}
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+		if (fifo_outstanding_cmd == 0) {
+			dev_err_ratelimited(swrm->dev,
+					"%s err read underflow\n", __func__);
+			ratelimited_fb("payload@@%s %s:err read underflow", dev_driver_string(swrm->dev), dev_name(swrm->dev));
+		}
+#else /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 		if (fifo_outstanding_cmd == 0)
 			dev_err_ratelimited(swrm->dev,
 					"%s err read underflow\n", __func__);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 	} else {
 		/* Check for fifo overflow during write */
 		/* Check no of outstanding commands in fifo before write */
@@ -892,9 +924,17 @@ static void swrm_wait_for_fifo_avail(struct swr_mstr_ctrl *swrm, int swrm_rd_wr)
 					break;
 			}
 		}
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+		if (fifo_outstanding_cmd == swrm->wr_fifo_depth) {
+			dev_err_ratelimited(swrm->dev,
+					"%s err write overflow\n", __func__);
+			ratelimited_fb("payload@@%s %s:err write overflow", dev_driver_string(swrm->dev), dev_name(swrm->dev));
+		}
+#else /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 		if (fifo_outstanding_cmd == swrm->wr_fifo_depth)
 			dev_err_ratelimited(swrm->dev,
 					"%s err write overflow\n", __func__);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 	}
 }
 
@@ -945,6 +985,12 @@ retry_read:
 				rcmd_id: 0x%x, dev_num: 0x%x, cmd_data: 0x%x\n",
 				__func__, reg_addr, cmd_id, swrm->rcmd_id,
 				dev_addr, *cmd_data);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			ratelimited_fb("payload@@%s %s:read failed,reg=0x%x,cmd_id=0x%x,"
+				"rcmd_id=0x%x,dev_num=0x%x,cmd_data=0x%x",
+				dev_driver_string(swrm->dev), dev_name(swrm->dev),
+				reg_addr, cmd_id, swrm->rcmd_id, dev_addr, *cmd_data);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 
 			dev_err_ratelimited(swrm->dev,
 				"%s: failed to read fifo\n", __func__);
@@ -1700,6 +1746,11 @@ static int swrm_slvdev_datapath_control(struct swr_master *master, bool enable)
 		}
 		clear_bit(DISABLE_PENDING, &swrm->port_req_pending);
 		swrm_cleanup_disabled_port_reqs(master);
+		#ifdef OPLUS_ARCH_EXTENDS
+		/* Modify for fix noise, case 05404028 */
+		/* reset enable_count to 0 in SSR if master is already down */
+		swrm->pcm_enable_count = 0;
+		#endif /* OPLUS_ARCH_EXTENDS */
 		if (!swrm_is_port_en(master)) {
 			dev_dbg(&master->dev, "%s: pm_runtime auto suspend triggered\n",
 				__func__);
@@ -2084,6 +2135,10 @@ static irqreturn_t swr_mstr_interrupt(int irq, void *dev)
 	ret = swrm_clk_request(swrm, true);
 	if (ret) {
 		dev_err_ratelimited(dev, "%s: swrm clk failed\n", __func__);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+		ratelimited_fb("payload@@%s %s:swrm clk failed,ret=%d",
+			dev_driver_string(dev), dev_name(dev), ret);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 		ret = IRQ_NONE;
 		goto err_audio_core_vote;
 	}
@@ -2198,18 +2253,30 @@ handle_irq:
 			dev_err_ratelimited(swrm->dev,
 				"%s: SWR read FIFO overflow fifo status %x\n",
 				__func__, value);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			ratelimited_fb("payload@@%s %s:SWR read FIFO overflow fifo status 0x%x",
+				dev_driver_string(swrm->dev), dev_name(swrm->dev), value);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 			break;
 		case SWRM_INTERRUPT_STATUS_RD_FIFO_UNDERFLOW:
 			value = swr_master_read(swrm, SWRM_CMD_FIFO_STATUS(swrm->ee_val));
 			dev_err_ratelimited(swrm->dev,
 				"%s: SWR read FIFO underflow fifo status %x\n",
 				__func__, value);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			ratelimited_fb("payload@@%s %s:SWR read FIFO underflow fifo status 0x%x",
+				dev_driver_string(swrm->dev), dev_name(swrm->dev), value);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 			break;
 		case SWRM_INTERRUPT_STATUS_WR_CMD_FIFO_OVERFLOW:
 			value = swr_master_read(swrm, SWRM_CMD_FIFO_STATUS(swrm->ee_val));
 			dev_err_ratelimited(swrm->dev,
 				"%s: SWR write FIFO overflow fifo status %x\n",
 				__func__, value);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			ratelimited_fb("payload@@%s %s:SWR write FIFO overflow fifo status 0x%x",
+				dev_driver_string(swrm->dev), dev_name(swrm->dev), value);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 			break;
 		case SWRM_INTERRUPT_STATUS_CMD_ERROR:
 			value = swr_master_read(swrm, SWRM_CMD_FIFO_STATUS(swrm->ee_val));
@@ -2217,6 +2284,10 @@ handle_irq:
 			"%s: SWR CMD error, fifo status 0x%x, flushing fifo\n",
 					__func__, value);
 			swr_master_write(swrm, SWRM_CMD_FIFO_CMD, 0x1);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			ratelimited_fb("payload@@%s %s:SWR CMD error, fifo status 0x%x, flushing fifo",
+				dev_driver_string(swrm->dev), dev_name(swrm->dev), value);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 			break;
 		case SWRM_INTERRUPT_STATUS_DOUT_PORT_COLLISION:
 			dev_err_ratelimited(swrm->dev,
@@ -2226,6 +2297,10 @@ handle_irq:
 			swr_master_write(swrm,
 				SWRM_INTERRUPT_EN(swrm->ee_val),
 				swrm->intr_mask);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			ratelimited_fb("payload@@%s %s:SWR Port collision detected",
+				dev_driver_string(swrm->dev), dev_name(swrm->dev));
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 			break;
 		case SWRM_INTERRUPT_STATUS_READ_EN_RD_VALID_MISMATCH:
 			dev_dbg(swrm->dev,
@@ -2271,6 +2346,10 @@ handle_irq:
 				dev_err_ratelimited(swrm->dev,
 					"%s: SWR wokeup during clock stop\n",
 					__func__);
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+				ratelimited_fb("payload@@%s %s:SWR wokeup during clock stop, state=%d",
+					dev_driver_string(swrm->dev), dev_name(swrm->dev), swrm->state);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 				/* It might be possible the slave device gets
 				 * reset and slave interrupt gets missed. So
 				 * re-enable Host IRQ and process slave pending
@@ -2289,6 +2368,18 @@ handle_irq:
 			/* Wait 3.5ms to clear */
 			usleep_range(3500, 3505);
 			break;
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add CR#3557691 fix swr-ctrl read underflow issue */
+		case SWRM_INTERRUPT_STATUS_DOUT_RATE_MISMATCH:
+			dev_err(swrm->dev,
+			"%s: SWR Port Channel rate mismatch\n",
+			__func__);
+			swrm->intr_mask &=
+			~SWRM_INTERRUPT_STATUS_DOUT_RATE_MISMATCH;
+			swr_master_write(swrm,
+			SWRM_INTERRUPT_EN(swrm->ee_val), swrm->intr_mask);
+			break;
+#endif
 		default:
 			dev_err_ratelimited(swrm->dev,
 					"%s: SWR unknown interrupt value: %d\n",
@@ -2838,6 +2929,10 @@ static int swrm_probe(struct platform_device *pdev)
 		goto err_pdata_fail;
 	}
 
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Modify for fix noise, case 05404028 */
+	swrm->pcm_enable_count = 0;
+	#endif /* OPLUS_ARCH_EXTENDS */
 	map_length = map_size / (3 * sizeof(u32));
 	if (num_ports > SWR_MSTR_PORT_LEN) {
 		dev_err(&pdev->dev, "%s:invalid number of swr ports\n",
@@ -3145,10 +3240,15 @@ err_irq_fail:
 err_pdata_fail:
 	platform_set_drvdata(pdev, NULL);
 err_memory_fail:
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+	if (ret) {
+		pr_err_fb_fatal_delay("swr-mstr-ctrl.c  %s, ret=%d", __func__, ret);
+	}
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 	return ret;
 }
 
-static int swrm_remove(struct platform_device *pdev)
+static void swrm_remove(struct platform_device *pdev)
 {
 	struct swr_mstr_ctrl *swrm = platform_get_drvdata(pdev);
 
@@ -3183,7 +3283,6 @@ static int swrm_remove(struct platform_device *pdev)
 	mutex_destroy(&swrm->runtime_lock);
 	cpu_latency_qos_remove_request(&swrm->pm_qos_req);
 	devm_kfree(&pdev->dev, swrm);
-	return 0;
 }
 
 static int swrm_clk_pause(struct swr_mstr_ctrl *swrm)

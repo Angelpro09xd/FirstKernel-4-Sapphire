@@ -50,8 +50,7 @@ int cam_csid_ppi_probe(struct platform_device *pdev)
 
 	of_property_read_u32(pdev->dev.of_node, "cell-index", &ppi_dev_idx);
 
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev) {
 		CAM_ERR(CAM_ISP, "No matching table for the CSID PPI HW!");
 		rc = -EINVAL;
@@ -101,7 +100,7 @@ err:
 	return rc;
 }
 
-int cam_csid_ppi_remove(struct platform_device *pdev)
+void cam_csid_ppi_remove(struct platform_device *pdev)
 {
 	struct cam_csid_ppi_hw         *ppi_dev = NULL;
 	struct cam_hw_intf             *ppi_hw_intf;
@@ -119,7 +118,7 @@ int cam_csid_ppi_remove(struct platform_device *pdev)
 	kfree(ppi_hw_info);
 	kfree(ppi_hw_intf);
 
-	return 0;
+	return;
 }
 
 int cam_csid_ppi_hw_init(struct cam_hw_intf **csid_ppi_hw,

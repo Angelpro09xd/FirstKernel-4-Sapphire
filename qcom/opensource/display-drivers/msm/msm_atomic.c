@@ -865,6 +865,7 @@ void msm_atomic_state_free(struct drm_atomic_state *state)
 
 void msm_atomic_commit_tail(struct drm_atomic_state *state)
 {
+	pr_err_once("k618_disp: first atomic commit\n");
 	struct drm_device *dev = state->dev;
 	struct msm_drm_private *priv = dev->dev_private;
 	struct msm_kms *kms = priv->kms;

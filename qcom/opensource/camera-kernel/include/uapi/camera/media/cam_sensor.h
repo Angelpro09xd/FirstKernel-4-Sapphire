@@ -10,6 +10,9 @@
 #include <linux/types.h>
 #include <linux/ioctl.h>
 #include "cam_defs.h"
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#include "oplus/media/oplus_cam_sensor.h"
+#endif
 
 #define CAM_SENSOR_PROBE_CMD   (CAM_COMMON_OPCODE_MAX + 1)
 #define CAM_FLASH_MAX_LED_TRIGGERS 3
@@ -31,16 +34,16 @@
  *
  */
 struct  cam_sensor_query_cap {
-	uint32_t        slot_info;
-	uint32_t        secure_camera;
-	uint32_t        pos_pitch;
-	uint32_t        pos_roll;
-	uint32_t        pos_yaw;
-	uint32_t        actuator_slot_id;
-	uint32_t        eeprom_slot_id;
-	uint32_t        ois_slot_id;
-	uint32_t        flash_slot_id;
-	uint32_t        csiphy_slot_id;
+    uint32_t        slot_info;
+    uint32_t        secure_camera;
+    uint32_t        pos_pitch;
+    uint32_t        pos_roll;
+    uint32_t        pos_yaw;
+    uint32_t        actuator_slot_id;
+    uint32_t        eeprom_slot_id;
+    uint32_t        ois_slot_id;
+    uint32_t        flash_slot_id;
+    uint32_t        csiphy_slot_id;
 } __attribute__((packed));
 
 /**
@@ -53,10 +56,10 @@ struct  cam_sensor_query_cap {
  * @reserved
  */
 struct cam_csiphy_query_cap {
-	uint32_t            slot_info;
-	uint32_t            version;
-	uint32_t            clk_lane;
-	uint32_t            reserved;
+    uint32_t            slot_info;
+    uint32_t            version;
+    uint32_t            clk_lane;
+    uint32_t            reserved;
 } __attribute__((packed));
 
 /**
@@ -66,8 +69,8 @@ struct cam_csiphy_query_cap {
  * @reserved
  */
 struct cam_actuator_query_cap {
-	uint32_t            slot_info;
-	uint32_t            reserved;
+    uint32_t            slot_info;
+    uint32_t            reserved;
 } __attribute__((packed));
 
 /**
@@ -77,9 +80,9 @@ struct cam_actuator_query_cap {
  * @eeprom_kernel_probe        :  Indicates about the kernel or userspace probe
  */
 struct cam_eeprom_query_cap_t {
-	uint32_t            slot_info;
-	uint16_t            eeprom_kernel_probe;
-	uint16_t            is_multimodule_mode;
+    uint32_t            slot_info;
+    uint16_t            eeprom_kernel_probe;
+    uint16_t            is_multimodule_mode;
 } __attribute__((packed));
 
 /**
@@ -88,8 +91,8 @@ struct cam_eeprom_query_cap_t {
  * @slot_info                  :  Indicates about the slotId or cell Index
  */
 struct cam_ois_query_cap_t {
-	uint32_t            slot_info;
-	uint16_t            reserved;
+    uint32_t            slot_info;
+    uint16_t            reserved;
 } __attribute__((packed));
 
 /**
@@ -100,10 +103,10 @@ struct cam_ois_query_cap_t {
  * @cmd_type        :    Explains type of command
  */
 struct cam_cmd_i2c_info {
-	uint32_t    slave_addr;
-	uint8_t     i2c_freq_mode;
-	uint8_t     cmd_type;
-	uint16_t    reserved;
+    uint32_t    slave_addr;
+    uint8_t     i2c_freq_mode;
+    uint8_t     cmd_type;
+    uint16_t    reserved;
 } __attribute__((packed));
 
 /**
@@ -115,10 +118,10 @@ struct cam_cmd_i2c_info {
  * @memory          :    OIS memory
  */
 struct cam_ois_opcode {
-	uint32_t prog;
-	uint32_t coeff;
-	uint32_t pheripheral;
-	uint32_t memory;
+    uint32_t prog;
+    uint32_t coeff;
+    uint32_t pheripheral;
+    uint32_t memory;
 } __attribute__((packed));
 
 /**
@@ -133,13 +136,13 @@ struct cam_ois_opcode {
  * @opcode                :    opcode
  */
 struct cam_cmd_ois_info {
-	uint32_t              slave_addr;
-	uint8_t               i2c_freq_mode;
-	uint8_t               cmd_type;
-	uint8_t               ois_fw_flag;
-	uint8_t               is_ois_calib;
-	char                  ois_name[MAX_OIS_NAME_SIZE];
-	struct cam_ois_opcode opcode;
+    uint32_t              slave_addr;
+    uint8_t               i2c_freq_mode;
+    uint8_t               cmd_type;
+    uint8_t               ois_fw_flag;
+    uint8_t               is_ois_calib;
+    char                  ois_name[MAX_OIS_NAME_SIZE];
+    struct cam_ois_opcode opcode;
 } __attribute__((packed));
 
 /**
@@ -157,15 +160,18 @@ struct cam_cmd_ois_info {
  * @reserved
  */
 struct cam_cmd_probe {
-	uint8_t     data_type;
-	uint8_t     addr_type;
-	uint8_t     op_code;
-	uint8_t     cmd_type;
-	uint32_t    reg_addr;
-	uint32_t    expected_data;
-	uint32_t    data_mask;
-	uint16_t    camera_id;
-	uint16_t    reserved;
+    uint8_t     data_type;
+    uint8_t     addr_type;
+    uint8_t     op_code;
+    uint8_t     cmd_type;
+    uint32_t    reg_addr;
+    uint32_t    expected_data;
+    uint32_t    data_mask;
+    uint16_t    camera_id;
+    uint16_t    reserved;
+    #ifdef OPLUS_FEATURE_CAMERA_COMMON
+    uint16_t     flash_id;
+    #endif
 } __attribute__((packed));
 
 /**
@@ -178,10 +184,10 @@ struct cam_cmd_probe {
  *
  */
 struct cam_power_settings {
-	uint16_t    power_seq_type;
-	uint16_t    reserved;
-	uint32_t    config_val_low;
-	uint32_t    config_val_high;
+    uint16_t    power_seq_type;
+    uint16_t    reserved;
+    uint32_t    config_val_low;
+    uint32_t    config_val_high;
 } __attribute__((packed));
 
 /**
@@ -193,11 +199,11 @@ struct cam_power_settings {
  * @power_settings  :    Contains power setting info
  */
 struct cam_cmd_power {
-	uint32_t                    count;
-	uint8_t                     reserved;
-	uint8_t                     cmd_type;
-	uint16_t                    more_reserved;
-	struct cam_power_settings   power_settings[1];
+    uint32_t                    count;
+    uint8_t                     reserved;
+    uint8_t                     cmd_type;
+    uint16_t                    more_reserved;
+    struct cam_power_settings   power_settings[1];
 } __attribute__((packed));
 
 /**
@@ -211,11 +217,11 @@ struct cam_cmd_power {
  * @ reserved
  */
 struct i2c_rdwr_header {
-	uint32_t    count;
-	uint8_t     op_code;
-	uint8_t     cmd_type;
-	uint8_t     data_type;
-	uint8_t     addr_type;
+    uint32_t    count;
+    uint8_t     op_code;
+    uint8_t     cmd_type;
+    uint8_t     data_type;
+    uint8_t     addr_type;
 } __attribute__((packed));
 
 /**
@@ -226,8 +232,8 @@ struct i2c_rdwr_header {
  *
  */
 struct i2c_random_wr_payload {
-	uint32_t     reg_addr;
-	uint32_t     reg_data;
+    uint32_t     reg_addr;
+    uint32_t     reg_data;
 } __attribute__((packed));
 
 /**
@@ -236,8 +242,8 @@ struct i2c_random_wr_payload {
  * @ random_wr_payload :   payload for I2C random write
  */
 struct cam_cmd_i2c_random_wr {
-	struct i2c_rdwr_header       header;
-	struct i2c_random_wr_payload random_wr_payload[1];
+    struct i2c_rdwr_header       header;
+    struct i2c_random_wr_payload random_wr_payload[1];
 } __attribute__((packed));
 
 /**
@@ -246,8 +252,8 @@ struct cam_cmd_i2c_random_wr {
  * @ reserved
  */
 struct cam_cmd_read {
-	uint32_t                reg_data;
-	uint32_t                reserved;
+    uint32_t                reg_data;
+    uint32_t                reserved;
 } __attribute__((packed));
 
 /**
@@ -257,9 +263,9 @@ struct cam_cmd_read {
  * @ data_read       :   I2C read command
  */
 struct cam_cmd_i2c_continuous_wr {
-	struct i2c_rdwr_header  header;
-	uint32_t                reg_addr;
-	struct cam_cmd_read     data_read[1];
+    struct i2c_rdwr_header  header;
+    uint32_t                reg_addr;
+    struct cam_cmd_read     data_read[1];
 } __attribute__((packed));
 
 /**
@@ -268,8 +274,8 @@ struct cam_cmd_i2c_continuous_wr {
  * @ data_read       :   I2C read command
  */
 struct cam_cmd_i2c_random_rd {
-	struct i2c_rdwr_header  header;
-	struct cam_cmd_read     data_read[1];
+    struct i2c_rdwr_header  header;
+    struct cam_cmd_read     data_read[1];
 } __attribute__((packed));
 
 /**
@@ -279,8 +285,8 @@ struct cam_cmd_i2c_random_rd {
  *
  */
 struct cam_cmd_i2c_continuous_rd {
-	struct i2c_rdwr_header  header;
-	uint32_t                reg_addr;
+    struct i2c_rdwr_header  header;
+    uint32_t                reg_addr;
 } __attribute__((packed));
 
 /**
@@ -299,15 +305,15 @@ struct cam_cmd_i2c_continuous_rd {
  *
  */
 struct cam_cmd_conditional_wait {
-	uint8_t     data_type;
-	uint8_t     addr_type;
-	uint16_t    reserved;
-	uint8_t     op_code;
-	uint8_t     cmd_type;
-	uint16_t    timeout;
-	uint32_t    reg_addr;
-	uint32_t    reg_data;
-	uint32_t    data_mask;
+    uint8_t     data_type;
+    uint8_t     addr_type;
+    uint16_t    reserved;
+    uint8_t     op_code;
+    uint8_t     cmd_type;
+    uint16_t    timeout;
+    uint32_t    reg_addr;
+    uint32_t    reg_data;
+    uint32_t    data_mask;
 } __attribute__((packed));
 
 /**
@@ -317,11 +323,11 @@ struct cam_cmd_conditional_wait {
  * @cmd_type        :   Explains type of command
  */
 struct cam_cmd_unconditional_wait {
-	int16_t     delay;
-	int16_t     reserved;
-	uint8_t     op_code;
-	uint8_t     cmd_type;
-	uint16_t    reserved1;
+    int16_t     delay;
+    int16_t     reserved;
+    uint8_t     op_code;
+    uint8_t     cmd_type;
+    uint16_t    reserved1;
 } __attribute__((packed));
 
 /**
@@ -338,14 +344,14 @@ struct cam_cmd_unconditional_wait {
  *
  */
 struct cam_csiphy_info {
-	uint16_t    lane_mask;
-	uint16_t    lane_assign;
-	uint8_t     csiphy_3phase;
-	uint8_t     combo_mode;
-	uint8_t     lane_cnt;
-	uint8_t     secure_mode;
-	uint64_t    settle_time;
-	uint64_t    data_rate;
+    uint16_t    lane_mask;
+    uint16_t    lane_assign;
+    uint8_t     csiphy_3phase;
+    uint8_t     combo_mode;
+    uint8_t     lane_cnt;
+    uint8_t     secure_mode;
+    uint64_t    settle_time;
+    uint64_t    data_rate;
 } __attribute__((packed));
 
 /**
@@ -356,8 +362,8 @@ struct cam_csiphy_info {
  *
  */
 struct cam_csiphy_acquire_dev_info {
-	uint32_t    combo_mode;
-	uint32_t    reserved;
+    uint32_t    combo_mode;
+    uint32_t    reserved;
 } __attribute__((packed));
 
 /**
@@ -371,11 +377,11 @@ struct cam_csiphy_acquire_dev_info {
  *
  */
 struct cam_sensor_acquire_dev {
-	uint32_t    session_handle;
-	uint32_t    device_handle;
-	uint32_t    handle_type;
-	uint32_t    reserved;
-	uint64_t    info_handle;
+    uint32_t    session_handle;
+    uint32_t    device_handle;
+    uint32_t    handle_type;
+    uint32_t    reserved;
+    uint64_t    info_handle;
 } __attribute__((packed));
 
 /**
@@ -388,11 +394,11 @@ struct cam_sensor_acquire_dev {
  *
  */
 struct cam_sensor_streamon_dev {
-	uint32_t    session_handle;
-	uint32_t    device_handle;
-	uint32_t    handle_type;
-	uint32_t    reserved;
-	uint64_t    info_handle;
+    uint32_t    session_handle;
+    uint32_t    device_handle;
+    uint32_t    handle_type;
+    uint32_t    reserved;
+    uint64_t    info_handle;
 } __attribute__((packed));
 
 /**
@@ -402,10 +408,10 @@ struct cam_sensor_streamon_dev {
  * @cmd_type    :    command buffer type
  */
 struct cam_flash_init {
-	uint32_t    flash_type;
-	uint8_t     reserved;
-	uint8_t     cmd_type;
-	uint16_t    reserved1;
+    uint32_t    flash_type;
+    uint8_t     reserved;
+    uint8_t     cmd_type;
+    uint16_t    reserved1;
 } __attribute__((packed));
 
 /**
@@ -413,7 +419,7 @@ struct cam_flash_init {
  *
  * @count             :   Number of flash leds
  * @opcode            :   Command buffer opcode
- *			CAM_FLASH_FIRE_RER
+ *            CAM_FLASH_FIRE_RER
  * @cmd_type          :   command buffer operation type
  * @num_iteration     :   Number of led turn on/off sequence
  * @reserved
@@ -423,13 +429,13 @@ struct cam_flash_init {
  *
  */
 struct cam_flash_set_rer {
-	uint32_t    count;
-	uint8_t     opcode;
-	uint8_t     cmd_type;
-	uint16_t    num_iteration;
-	uint32_t    led_on_delay_ms;
-	uint32_t    led_off_delay_ms;
-	uint32_t    led_current_ma[CAM_FLASH_MAX_LED_TRIGGERS];
+    uint32_t    count;
+    uint8_t     opcode;
+    uint8_t     cmd_type;
+    uint16_t    num_iteration;
+    uint32_t    led_on_delay_ms;
+    uint32_t    led_off_delay_ms;
+    uint32_t    led_current_ma[CAM_FLASH_MAX_LED_TRIGGERS];
 } __attribute__((packed));
 
 /**
@@ -437,19 +443,19 @@ struct cam_flash_set_rer {
  *
  * @count              :   Number of Flash leds
  * @opcode             :   command buffer opcodes
- *			CAM_FLASH_FIRE_LOW
- *			CAM_FLASH_FIRE_HIGH
- *			CAM_FLASH_OFF
+ *            CAM_FLASH_FIRE_LOW
+ *            CAM_FLASH_FIRE_HIGH
+ *            CAM_FLASH_OFF
  * @cmd_type           :   command buffer operation type
  * @led_current_ma     :   flash led current in ma
  *
  */
 struct cam_flash_set_on_off {
-	uint32_t    count;
-	uint8_t     opcode;
-	uint8_t     cmd_type;
-	uint16_t    reserved;
-	uint32_t    led_current_ma[CAM_FLASH_MAX_LED_TRIGGERS];
+    uint32_t    count;
+    uint8_t     opcode;
+    uint8_t     cmd_type;
+    uint16_t    reserved;
+    uint32_t    led_current_ma[CAM_FLASH_MAX_LED_TRIGGERS];
 } __attribute__((packed));
 
 /**
@@ -462,10 +468,10 @@ struct cam_flash_set_on_off {
  *
  */
 struct cam_flash_query_curr {
-	uint16_t    reserved;
-	uint8_t     opcode;
-	uint8_t     cmd_type;
-	uint32_t    query_current_ma;
+    uint16_t    reserved;
+    uint8_t     opcode;
+    uint8_t     cmd_type;
+    uint32_t    query_current_ma;
 } __attribute__ ((packed));
 
 /**
@@ -479,11 +485,11 @@ struct cam_flash_query_curr {
  *
  */
 struct cam_flash_query_cap_info {
-	uint32_t    slot_info;
-	uint32_t    max_current_flash[CAM_FLASH_MAX_LED_TRIGGERS];
-	uint32_t    max_duration_flash[CAM_FLASH_MAX_LED_TRIGGERS];
-	uint32_t    max_current_torch[CAM_FLASH_MAX_LED_TRIGGERS];
-	uint32_t    flash_type;
+    uint32_t    slot_info;
+    uint32_t    max_current_flash[CAM_FLASH_MAX_LED_TRIGGERS];
+    uint32_t    max_duration_flash[CAM_FLASH_MAX_LED_TRIGGERS];
+    uint32_t    max_current_torch[CAM_FLASH_MAX_LED_TRIGGERS];
+    uint32_t    flash_type;
 } __attribute__ ((packed));
 
 #endif

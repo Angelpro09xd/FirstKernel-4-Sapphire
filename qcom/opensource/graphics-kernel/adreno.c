@@ -217,19 +217,10 @@ static void adreno_input_work(struct work_struct *work)
 	mutex_unlock(&device->mutex);
 }
 
-/*
- * Process input events and schedule work if needed.  At this point we are only
- * interested in groking EV_ABS touchscreen events
- */
-static void adreno_input_event(struct input_handle *handle, unsigned int type,
-		unsigned int code, int value)
+/* Wake up the touch event kworker to initiate GPU wakeup */
+void adreno_touch_wake(struct kgsl_device *device)
 {
-	struct kgsl_device *device = handle->handler->private;
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
-
-	/* Only consider EV_ABS (touch) events */
-	if (type != EV_ABS)
-		return;
 
 	/*
 	 * Don't do anything if anything hasn't been rendered since we've been
@@ -261,6 +252,20 @@ static void adreno_input_event(struct input_handle *handle, unsigned int type,
 	} else if (device->state == KGSL_STATE_SLUMBER) {
 		schedule_work(&adreno_dev->input_work);
 	}
+}
+
+/*
+ * Process input events and schedule work if needed.  At this point we are only
+ * interested in groking EV_ABS touchscreen events
+ */
+static void adreno_input_event(struct input_handle *handle, unsigned int type,
+		unsigned int code, int value)
+{
+	struct kgsl_device *device = handle->handler->private;
+
+	/* Only consider EV_ABS (touch) events */
+	if (type == EV_ABS)
+		adreno_touch_wake(device);
 }
 
 #ifdef CONFIG_INPUT
@@ -1073,6 +1078,10 @@ static u32 adreno_get_vk_device_id(struct kgsl_device *device)
 	return device_id;
 }
 
+#ifdef CONFIG_ARCH_KHAJE
+#undef CONFIG_QCOM_LLCC
+#undef CONFIG_QCOM_LLCC_MODULE
+#endif
 #if IS_ENABLED(CONFIG_QCOM_LLCC)
 static int adreno_probe_llcc(struct adreno_device *adreno_dev,
 		struct platform_device *pdev)
@@ -1220,14 +1229,20 @@ int adreno_device_probe(struct platform_device *pdev,
 
 	status = adreno_of_get_power(adreno_dev, pdev);
 	if (status)
+		pr_err("k618_kgsl: adreno_of_get_power -> %d\n", status);
+	if (status)
 		return status;
 
 	status = kgsl_bus_init(device, pdev);
+	if (status)
+		pr_err("k618_kgsl: kgsl_bus_init -> %d\n", status);
 	if (status)
 		goto err;
 
 	status = kgsl_regmap_init(pdev, &device->regmap, "kgsl_3d0_reg_memory",
 		&adreno_regmap_ops, device);
+	if (status)
+		pr_err("k618_kgsl: kgsl_regmap_init -> %d\n", status);
 	if (status)
 		goto err;
 
@@ -1264,6 +1279,8 @@ int adreno_device_probe(struct platform_device *pdev,
 	/* Probe the LLCC - this could return -EPROBE_DEFER */
 	status = adreno_probe_llcc(adreno_dev, pdev);
 	if (status)
+		pr_err("k618_kgsl: adreno_probe_llcc -> %d\n", status);
+	if (status)
 		goto err;
 
 	/*
@@ -1285,6 +1302,8 @@ int adreno_device_probe(struct platform_device *pdev,
 	 /* Bind the components before doing the KGSL platform probe. */
 	status = component_bind_all(dev, NULL);
 	if (status)
+		pr_err("k618_kgsl: component_bind_all -> %d\n", status);
+	if (status)
 		goto err;
 
 	status = kgsl_request_irq(pdev, "kgsl_3d0_irq", adreno_irq_handler, device);
@@ -1294,6 +1313,8 @@ int adreno_device_probe(struct platform_device *pdev,
 	device->pwrctrl.interrupt_num = status;
 
 	status = kgsl_device_platform_probe(device);
+	if (status)
+		pr_err("k618_kgsl: kgsl_device_platform_probe -> %d\n", status);
 	if (status)
 		goto err;
 
@@ -1965,7 +1986,7 @@ int adreno_reset(struct kgsl_device *device, int fault)
 	int i;
 
 	if (gpudev->reset)
-		return gpudev->reset(adreno_dev);
+		return adreno_gpudev_reset(adreno_dev);
 
 	/*
 	 * Try soft reset first Do not do soft reset for a IOMMU fault (because
@@ -2040,7 +2061,7 @@ static int adreno_prop_gpu_model(struct kgsl_device *device,
 {
 	struct kgsl_gpu_model model = {0};
 
-	strlcpy(model.gpu_model, adreno_get_gpu_model(device),
+	strscpy(model.gpu_model, adreno_get_gpu_model(device),
 			sizeof(model.gpu_model));
 
 	return copy_prop(param, &model, sizeof(model));
@@ -3264,6 +3285,12 @@ static void adreno_create_hw_fence(struct kgsl_device *device, struct kgsl_sync_
 		adreno_dev->dispatch_ops->create_hw_fence(adreno_dev, kfence);
 }
 
+static bool adreno_is_reset_recovery(struct kgsl_device *device)
+{
+	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
+	return test_bit(ADRENO_DEVICE_RESET_RECOVERY, &adreno_dev->priv);
+}
+
 static const struct kgsl_functable adreno_functable = {
 	/* Mandatory functions */
 	.suspend_context = adreno_suspend_context,
@@ -3306,6 +3333,7 @@ static const struct kgsl_functable adreno_functable = {
 	.dequeue_recurring_cmd = adreno_dequeue_recurring_cmd,
 	.set_isdb_breakpoint_registers = adreno_set_isdb_breakpoint_registers,
 	.create_hw_fence = adreno_create_hw_fence,
+	.is_reset_recovery = adreno_is_reset_recovery,
 };
 
 static const struct component_master_ops adreno_ops = {
@@ -3364,11 +3392,9 @@ static int adreno_probe(struct platform_device *pdev)
 			&adreno_ops, match);
 }
 
-static int adreno_remove(struct platform_device *pdev)
+static void adreno_remove(struct platform_device *pdev)
 {
 	component_master_del(&pdev->dev, &adreno_ops);
-
-	return 0;
 }
 
 #if IS_ENABLED(CONFIG_QCOM_KGSL_HIBERNATION)
@@ -3620,5 +3646,5 @@ MODULE_DESCRIPTION("3D Graphics driver");
 MODULE_LICENSE("GPL v2");
 MODULE_SOFTDEP("pre: arm_smmu nvmem_qfprom socinfo");
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 #endif

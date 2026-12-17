@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2015-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/of.h>
@@ -593,6 +594,22 @@ int cam_soc_util_get_option_clk_by_name(struct cam_hw_soc_info *soc_info,
 	return 0;
 }
 
+#ifdef CONFIG_CAMERA_FLASH_PWM
+int cam_soc_util_set_clk_duty_cycle(struct clk *clk, const char *clk_name,
+    unsigned int num, unsigned int den)
+{
+    int rc = 0;
+    if (!clk || !clk_name)
+        return -EINVAL;
+    rc = clk_set_duty_cycle(clk, num, den);
+    if (rc) {
+        CAM_ERR(CAM_UTIL, "enable failed for %s: rc(%d)", clk_name, rc);
+        return rc;
+    }
+    return rc;
+}
+#endif
+
 int cam_soc_util_clk_enable(struct clk *clk, const char *clk_name,
 	int32_t clk_rate)
 {
@@ -1072,7 +1089,19 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 		goto free_gpio_conf;
 
 	for (i = 0; i < gpio_array_size; i++) {
-		gpio_array[i] = of_get_gpio(of_node, i);
+		int gpio = of_get_gpio(of_node, i);
+
+		/*
+		 * gpio_array is u16: a negative return (e.g. -EPROBE_DEFER while
+		 * the PMIC gpiochip is not registered yet) would otherwise be
+		 * used as a GPIO number later. Propagate it so probe is retried.
+		 */
+		if (gpio < 0) {
+			CAM_ERR(CAM_UTIL, "gpio[%d] lookup failed: %d", i, gpio);
+			kfree(gpio_array);
+			return gpio;
+		}
+		gpio_array[i] = gpio;
 		CAM_DBG(CAM_UTIL, "gpio_array[%d] = %d", i, gpio_array[i]);
 	}
 
@@ -1245,6 +1274,14 @@ int cam_soc_util_get_dt_properties(struct cam_hw_soc_info *soc_info)
 
 	of_node = soc_info->dev->of_node;
 
+	rc = of_property_read_string_index(of_node, "flash-name",
+				0, &(soc_info->flash_name));
+	if (rc) {
+		CAM_DBG(CAM_UTIL, "reading flash_name failed");
+	} else {
+		CAM_INFO(CAM_UTIL, "reading flash_name = %s", soc_info->flash_name);
+	}
+
 	rc = of_property_read_u32(of_node, "cell-index", &soc_info->index);
 	if (rc) {
 		CAM_ERR(CAM_UTIL, "device %s failed to read cell-index",
@@ -1299,14 +1336,18 @@ int cam_soc_util_get_dt_properties(struct cam_hw_soc_info *soc_info)
 			soc_info->dev_name);
 		rc = 0;
 	} else {
-		soc_info->irq_line =
-			platform_get_resource_byname(soc_info->pdev,
-			IORESOURCE_IRQ, soc_info->irq_name);
-		if (!soc_info->irq_line) {
+		int irq = platform_get_irq_byname(soc_info->pdev,
+			soc_info->irq_name);
+		if (irq <= 0) {
 			CAM_ERR(CAM_UTIL, "no irq resource");
 			rc = -ENODEV;
 			return rc;
 		}
+		soc_info->irq_line_res.start = irq;
+		soc_info->irq_line_res.end = irq;
+		soc_info->irq_line_res.name = soc_info->irq_name;
+		soc_info->irq_line_res.flags = IORESOURCE_IRQ;
+		soc_info->irq_line = &soc_info->irq_line_res;
 	}
 
 	rc = of_property_read_string_index(of_node, "compatible", 0,
@@ -2020,8 +2061,7 @@ static int cam_soc_util_dump_dmi_reg_range_user_buf(
 		CAM_ERR(CAM_UTIL,
 			"Invalid input args soc_info: %pK, dump_args: %pK",
 			soc_info, dump_args);
-		rc = -EINVAL;
-		goto end;
+		return -EINVAL;
 	}
 
 	if (dmi_read->num_pre_writes > CAM_REG_DUMP_DMI_CONFIG_MAX ||
@@ -2029,15 +2069,14 @@ static int cam_soc_util_dump_dmi_reg_range_user_buf(
 		CAM_ERR(CAM_UTIL,
 			"Invalid number of requested writes, pre: %d post: %d",
 			dmi_read->num_pre_writes, dmi_read->num_post_writes);
-		rc = -EINVAL;
-		goto end;
+		return -EINVAL;
 	}
 
 	rc = cam_mem_get_cpu_buf(dump_args->buf_handle, &cpu_addr, &buf_len);
 	if (rc) {
 		CAM_ERR(CAM_UTIL, "Invalid handle %u rc %d",
 			dump_args->buf_handle, rc);
-		goto end;
+		return -EINVAL;
 	}
 
 	if (buf_len <= dump_args->offset) {
@@ -2123,6 +2162,8 @@ static int cam_soc_util_dump_dmi_reg_range_user_buf(
 		sizeof(struct cam_hw_soc_dump_header);
 
 end:
+	if (dump_args)
+		cam_mem_put_cpu_buf(dump_args->buf_handle);
 	return rc;
 }
 
@@ -2147,13 +2188,13 @@ static int cam_soc_util_dump_cont_reg_range_user_buf(
 			"Invalid input args soc_info: %pK, dump_out_buffer: %pK reg_read: %pK",
 			soc_info, dump_args, reg_read);
 		rc = -EINVAL;
-		goto end;
+		return rc;
 	}
 	rc = cam_mem_get_cpu_buf(dump_args->buf_handle, &cpu_addr, &buf_len);
 	if (rc) {
 		CAM_ERR(CAM_UTIL, "Invalid handle %u rc %d",
 			dump_args->buf_handle, rc);
-		goto end;
+		return rc;
 	}
 	if (buf_len <= dump_args->offset) {
 		CAM_WARN(CAM_UTIL, "Dump offset overshoot %zu %zu",
@@ -2203,6 +2244,8 @@ static int cam_soc_util_dump_cont_reg_range_user_buf(
 	dump_args->offset +=  hdr->size +
 		sizeof(struct cam_hw_soc_dump_header);
 end:
+	if (dump_args)
+		cam_mem_put_cpu_buf(dump_args->buf_handle);
 	return rc;
 }
 
@@ -2294,6 +2337,8 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 	if (rc || !cpu_addr || (buf_size == 0)) {
 		CAM_ERR(CAM_UTIL, "Failed in Get cpu addr, rc=%d, cpu_addr=%pK",
 			rc, (void *)cpu_addr);
+		if (rc)
+			return rc;
 		goto end;
 	}
 
@@ -2495,5 +2540,6 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 	}
 
 end:
+	cam_mem_put_cpu_buf(cmd_desc->mem_handle);
 	return rc;
 }

@@ -5,7 +5,7 @@
  */
 
 #include <linux/iommu.h>
-#include <linux/dma-iommu.h>
+/* k618: linux/dma-iommu.h is gone since 6.2; iommu.h and dma-mapping.h have what is used */
 #include <linux/of.h>
 #include <linux/sort.h>
 #include <linux/of_address.h>
@@ -517,7 +517,7 @@ static int msm_vidc_load_regulator_table(struct msm_vidc_core *core)
 			d_vpr_e("Failed to alloc memory for regulator name\n");
 			goto err_reg_name_alloc;
 		}
-		strlcpy(rinfo->name, domains_property->name,
+		strscpy(rinfo->name, domains_property->name,
 			(supply - domains_property->name) + 1);
 
 		rinfo->has_hw_power_collapse = of_property_read_bool(
@@ -541,7 +541,8 @@ err_reg_tbl_alloc:
 
 static int msm_vidc_load_clock_table(struct msm_vidc_core *core)
 {
-	int rc = 0, num_clocks = 0, c = 0;
+	int rc = 0, num_clocks = 0;
+	u32 count = 0, c = 0;
 	struct platform_device *pdev = core->pdev;
 	struct msm_vidc_dt *dt = core->dt;
 	int *clock_ids = NULL;
@@ -556,8 +557,9 @@ static int msm_vidc_load_clock_table(struct msm_vidc_core *core)
 		rc = 0;
 		goto err_load_clk_table_fail;
 	}
+	count = (u32)num_clocks;
 
-	clock_ids = devm_kzalloc(&pdev->dev, num_clocks *
+	clock_ids = devm_kcalloc(&pdev->dev, count,
 			sizeof(*clock_ids), GFP_KERNEL);
 	if (!clock_ids) {
 		d_vpr_e("No memory to read clock ids\n");
@@ -567,13 +569,13 @@ static int msm_vidc_load_clock_table(struct msm_vidc_core *core)
 
 	rc = of_property_read_u32_array(pdev->dev.of_node,
 				"clock-ids", clock_ids,
-				num_clocks);
+				count);
 	if (rc) {
 		d_vpr_e("Failed to read clock ids: %d\n", rc);
 		goto err_load_clk_prop_fail;
 	}
 
-	clock_props = devm_kzalloc(&pdev->dev, num_clocks *
+	clock_props = devm_kcalloc(&pdev->dev, count,
 			sizeof(*clock_props), GFP_KERNEL);
 	if (!clock_props) {
 		d_vpr_e("No memory to read clock properties\n");
@@ -583,24 +585,24 @@ static int msm_vidc_load_clock_table(struct msm_vidc_core *core)
 
 	rc = of_property_read_u32_array(pdev->dev.of_node,
 				"qcom,clock-configs", clock_props,
-				num_clocks);
+				count);
 	if (rc) {
 		d_vpr_e("Failed to read clock properties: %d\n", rc);
 		goto err_load_clk_prop_fail;
 	}
 
-	clocks->clock_tbl = devm_kzalloc(&pdev->dev, sizeof(*clocks->clock_tbl)
-			* num_clocks, GFP_KERNEL);
+	clocks->clock_tbl = devm_kcalloc(&pdev->dev, count,
+			sizeof(*clocks->clock_tbl), GFP_KERNEL);
 	if (!clocks->clock_tbl) {
 		d_vpr_e("Failed to allocate memory for clock tbl\n");
 		rc = -ENOMEM;
 		goto err_load_clk_prop_fail;
 	}
 
-	clocks->count = num_clocks;
-	d_vpr_h("Found %d clocks\n", num_clocks);
+	clocks->count = count;
+	d_vpr_h("Found %u clocks\n", count);
 
-	for (c = 0; c < num_clocks; ++c) {
+	for (c = 0; c < count; ++c) {
 		struct clock_info *vc = &dt->clock_set.clock_tbl[c];
 
 		of_property_read_string_index(pdev->dev.of_node,
@@ -692,8 +694,7 @@ static int msm_vidc_read_resources_from_dt(struct platform_device *pdev)
 	d_vpr_h("%s: register base %pa, size %#x\n",
 		__func__, &dt->register_base, dt->register_size);
 
-	kres = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
-	dt->irq = kres ? kres->start : -1;
+	dt->irq = platform_get_irq(pdev, 0);
 	d_vpr_h("%s: irq %d\n", __func__, dt->irq);
 
 	rc = msm_vidc_load_fw_name(core);
@@ -783,7 +784,7 @@ static int msm_vidc_setup_context_bank(struct msm_vidc_core *core,
 	}
 	cb->dev = dev;
 
-	bus = cb->dev->bus;
+	bus = (struct bus_type *)cb->dev->bus;	/* k618: const since 6.4 */
 	if (IS_ERR_OR_NULL(bus)) {
 		d_vpr_e("%s: failed to get bus type\n", __func__);
 		rc = PTR_ERR(bus) ? PTR_ERR(bus) : -ENODEV;
@@ -801,7 +802,9 @@ static int msm_vidc_setup_context_bank(struct msm_vidc_core *core,
 	 * When memory is fragmented, below configuration increases the
 	 * possibility to get a mapping for buffer in the configured CB.
 	 */
-	iommu_dma_enable_best_fit_algo(cb->dev);
+	/* k618: dropped from 5.15 on, as in the 6.12 drivers (the IOMMU-DMA layer has no such
+	 * allocator policy any more); the default IOVA allocator does the job
+	 */
 
 	/*
 	 * configure device segment size and segment boundary to ensure

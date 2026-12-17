@@ -31,7 +31,6 @@
 #include "msm_gem.h"
 #include "msm_mmu.h"
 #include "sde_dbg.h"
-#include "mi_disp_event.h"
 
 struct msm_smmu_client {
 	struct device *dev;
@@ -194,7 +193,7 @@ static int msm_smmu_one_to_one_map(struct msm_mmu *mmu, uint32_t iova,
 		return -ENODEV;
 
 	ret = iommu_map(client->domain, dest_address, dest_address,
-			size, prot);
+			size, prot, GFP_KERNEL);
 	if (ret)
 		pr_err("smmu map failed\n");
 
@@ -210,7 +209,7 @@ static int msm_smmu_map(struct msm_mmu *mmu, uint64_t iova,
 
 	if (sgt && sgt->sgl) {
 		ret = iommu_map_sg(client->domain, iova, sgt->sgl,
-				sgt->orig_nents, prot);
+				sgt->orig_nents, prot, GFP_KERNEL);
 		WARN_ON((int)ret < 0);
 		DRM_DEBUG("%pad/0x%x/0x%x/\n", &sgt->sgl->dma_address,
 				sgt->sgl->dma_length, prot);
@@ -454,16 +453,11 @@ static int msm_smmu_fault_handler(struct iommu_domain *domain,
 	struct msm_smmu_client *client;
 	int rc = -EINVAL;
 
-	struct mi_event_info mi_event = {
-		.event_type = MI_EVENT_SMMU_FAULT,
-	};
-
 	if (!token) {
 		DRM_ERROR("Error: token is NULL\n");
 		return -EINVAL;
 	}
 
-	mi_disp_mievent_int(MI_DISP_PRIMARY, &mi_event);
 	client = (struct msm_smmu_client *)token;
 
 	/* see iommu.h for fault flags definition */
@@ -522,7 +516,7 @@ static int msm_smmu_probe(struct platform_device *pdev)
 	const struct msm_smmu_domain *domain;
 	int ret;
 
-	match = of_match_device(msm_smmu_dt_match, &pdev->dev);
+	match = of_match_node(msm_smmu_dt_match, pdev->dev.of_node);
 	if (!match || !match->data) {
 		DISP_DEV_ERR(&pdev->dev, "probe failed as match data is invalid\n");
 		return -EINVAL;
@@ -575,7 +569,7 @@ static int msm_smmu_probe(struct platform_device *pdev)
 	return ret;
 }
 
-static int msm_smmu_remove(struct platform_device *pdev)
+static void msm_smmu_remove(struct platform_device *pdev)
 {
 	struct msm_smmu_client *client;
 	struct msm_smmu_client *curr, *next;
@@ -591,8 +585,6 @@ static int msm_smmu_remove(struct platform_device *pdev)
 		}
 	}
 	mutex_unlock(&smmu_list_lock);
-
-	return 0;
 }
 
 static struct platform_driver msm_smmu_driver = {

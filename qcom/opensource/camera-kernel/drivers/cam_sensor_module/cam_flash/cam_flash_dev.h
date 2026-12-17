@@ -42,6 +42,10 @@
 
 #define CAM_FLASH_PIPELINE_DELAY 1
 
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+#define CAM_I2C_FLASH_PIPELINE_DELAY 2
+#endif
+
 #define FLASH_DRIVER_I2C "i2c_flash"
 
 #define CAM_FLASH_PACKET_OPCODE_INIT                 0
@@ -192,8 +196,6 @@ struct cam_flash_func_tbl {
  * @last_flush_req      : last request to flush
  * @streamoff_count     : Count to hold the number of times stream off called
  * @apply_streamoff     : variable to store when to apply stream off
- * @flash_enm_gpio      : GPIO flash ENM pin (flash-type 2, "enm-gpio")
- * @flash_enf_gpio      : GPIO flash ENF pin (flash-type 2, "enf-gpio")
  */
 struct cam_flash_ctrl {
 	char device_name[CAM_CTX_DEV_NAME_MAX_LENGTH];
@@ -224,16 +226,20 @@ struct cam_flash_ctrl {
 	uint32_t                            last_flush_req;
 	uint32_t                            streamoff_count;
 	int32_t                             apply_streamoff;
-	int32_t                             flash_enm_gpio;
-	int32_t                             flash_enf_gpio;
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	const char *flash_name;
+	struct mutex                        ftm_flash_lock;
+	bool                                cur_boost_state;
+#endif
 };
 
-int32_t cam_flash_init_default_params(struct cam_flash_ctrl *fctrl);
 int cam_flash_pmic_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg);
 int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg);
 int cam_flash_pmic_apply_setting(struct cam_flash_ctrl *fctrl, uint64_t req_id);
 int cam_flash_i2c_apply_setting(struct cam_flash_ctrl *fctrl, uint64_t req_id);
 int cam_flash_off(struct cam_flash_ctrl *fctrl);
+int cam_flash_pmic_power_ops(struct cam_flash_ctrl *fctrl,
+	bool regulator_enable);
 int cam_flash_i2c_power_ops(struct cam_flash_ctrl *fctrl,
 	bool regulator_enable);
 int cam_flash_i2c_flush_request(struct cam_flash_ctrl *fctrl,

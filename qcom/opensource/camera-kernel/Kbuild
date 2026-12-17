@@ -54,7 +54,7 @@ LINUXINCLUDE +=                                 \
 ccflags-$(CONFIG_MSM_GLOBAL_SYNX) += -I$(KERNEL_ROOT)/drivers/media/platform/msm/synx
 
 # After creating lists, add content of 'ccflags-m' variable to 'ccflags-y' one.
-ccflags-y += ${ccflags-m}
+ccflags-y += ${ccflags-m} -fstrict-flex-arrays=0
 
 camera-y := \
 	drivers/cam_req_mgr/cam_req_mgr_core.o \
@@ -98,11 +98,35 @@ camera-$(CONFIG_SPECTRA_ISP) += \
 	drivers/cam_isp/isp_hw_mgr/hw_utils/cam_tasklet_util.o \
 	drivers/cam_isp/isp_hw_mgr/hw_utils/cam_isp_packet_parser.o \
 	drivers/cam_isp/isp_hw_mgr/hw_utils/irq_controller/cam_irq_controller.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_rdi.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_top.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_top_ver3.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_camif_lite_ver2.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_camif_ver2.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_fe_ver1.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_top_common.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_top_ver2.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_camif_ver3.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_top/cam_vfe_camif_lite_ver3.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe17x/cam_vfe.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/cam_vfe_soc.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/cam_vfe_dev.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/cam_vfe_core.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_bus/cam_vfe_bus_ver2.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_bus/cam_vfe_bus_rd_ver1.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_bus/cam_vfe_bus.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_bus/cam_vfe_bus_ver3.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/ife_csid_hw/cam_ife_csid_dev.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/ife_csid_hw/cam_ife_csid_core.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/ife_csid_hw/cam_ife_csid17x.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/ife_csid_hw/cam_ife_csid_lite17x.o \
+	drivers/cam_isp/isp_hw_mgr/isp_hw/ife_csid_hw/cam_ife_csid_soc.o \
 	drivers/cam_isp/isp_hw_mgr/isp_hw/top_tpg/cam_top_tpg_dev.o \
 	drivers/cam_isp/isp_hw_mgr/isp_hw/top_tpg/cam_top_tpg_soc.o \
 	drivers/cam_isp/isp_hw_mgr/isp_hw/top_tpg/cam_top_tpg_core.o \
 	drivers/cam_isp/isp_hw_mgr/isp_hw/top_tpg/cam_top_tpg_v1.o \
 	drivers/cam_isp/isp_hw_mgr/cam_isp_hw_mgr.o \
+	drivers/cam_isp/isp_hw_mgr/cam_ife_hw_mgr.o \
 	drivers/cam_isp/cam_isp_dev.o \
 	drivers/cam_isp/cam_isp_context.o
 
@@ -181,11 +205,8 @@ camera-$(CONFIG_SPECTRA_SENSOR) += \
 	drivers/cam_sensor_module/cam_sensor_io/cam_sensor_qup_i2c.o \
 	drivers/cam_sensor_module/cam_sensor_io/cam_sensor_spi.o \
 	drivers/cam_sensor_module/cam_sensor_utils/cam_sensor_util.o \
-	drivers/cam_sensor_module/cam_res_mgr/cam_res_mgr.o \
-	drivers/cam_sensor_module/cam_flash/cam_flash_dev.o \
-	drivers/cam_sensor_module/cam_flash/cam_flash_core.o \
-	drivers/cam_sensor_module/cam_flash/cam_flash_soc.o \
-	drivers/leds/leds-msm-back-gpio-flash.o
+	drivers/wl2866d/wl2866d.o \
+	drivers/cam_sensor_module/cam_res_mgr/cam_res_mgr.o
 
 camera-$(CONFIG_LEDS_QPNP_FLASH_V2) += \
 	drivers/cam_sensor_module/cam_flash/cam_flash_dev.o \
@@ -231,6 +252,21 @@ camera-$(CONFIG_SPECTRA_TFE) += \
 	drivers/cam_isp/isp_hw_mgr/isp_hw/tfe_csid_hw/cam_tfe_csid_core.o \
 	drivers/cam_isp/isp_hw_mgr/isp_hw/tfe_csid_hw/cam_tfe_csid530.o \
 	drivers/cam_isp/isp_hw_mgr/cam_tfe_hw_mgr.o
+
+camera-$(CONFIG_SPECTRA_OPLUS) += \
+    oplus/drivers/cam_sensor_module/cam_res_mgr/oplus_cam_res_mgr.o \
+    oplus/drivers/cam_sensor_module/cam_utils/oplus_cam_kevent_fb.o \
+    oplus/drivers/cam_sensor_module/cam_sensor/oplus_cam_sensor_dev.o \
+    oplus/drivers/cam_sensor_module/cam_sensor/oplus_cam_sensor_core.o \
+    oplus/drivers/cam_sensor_module/cam_flash/oplus_cam_flash_aw3641e.o \
+    oplus/drivers/cam_sensor_module/cam_flash/oplus_cam_flash_dev.o \
+    oplus/drivers/cam_sensor_module/cam_flash/oplus_cam_flash_sgm3785.o \
+    oplus/drivers/cam_sensor_module/cam_flash/oplus_cam_flash_core.o \
+    oplus/drivers/cam_sensor_module/cam_flash/oplus_cam_flash_soc.o \
+    oplus/drivers/cam_sensor_module/cam_eeprom/oplus_cam_insensor_eeprom_dev.o \
+    oplus/drivers/cam_sensor_module/cam_eeprom/oplus_cam_insensor_eeprom_sc520cs.o \
+    oplus/drivers/cam_sensor_module/cam_eeprom/oplus_cam_insensor_eeprom_gc50a2.o \
+    oplus/drivers/cam_sensor_module/cam_eeprom/oplus_cam_insensor_eeprom_sc800csa.o
 
 camera-y += drivers/camera_main.o
 

@@ -11,7 +11,9 @@
 #include "msm_drv.h"
 #include "sde_kms.h"
 #include "sde_fence.h"
-#include "mi_disp_event.h"
+#ifdef OPLUS_FEATURE_DISPLAY
+#include "oplus_sde_fence.h"
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 #define TIMELINE_VAL_LENGTH		128
 #define SPEC_FENCE_FLAG_FENCE_ARRAY	0x10
@@ -522,18 +524,30 @@ void sde_sync_put(void *fence)
 void sde_fence_dump(struct dma_fence *fence)
 {
 	char timeline_str[TIMELINE_VAL_LENGTH];
+	char drv_name[64], tl_name[64];
+	const struct dma_fence_ops *ops;
+	u32 signaled = 0xffffffff;
+	int status;
 
-	if (fence->ops->timeline_value_str)
-		fence->ops->timeline_value_str(fence, timeline_str, TIMELINE_VAL_LENGTH);
+	/* k618: dma_fence_ops has no timeline_value_str since 6.16 */
+	timeline_str[0] = '\0';
+
+	status = dma_fence_get_status(fence);
+	rcu_read_lock();
+	ops = rcu_dereference(fence->ops);
+	if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags))
+		signaled = 1;
+	else if (ops && ops->signaled)
+		signaled = ops->signaled(fence);
+	strscpy(drv_name, dma_fence_driver_name(fence), sizeof(drv_name));
+	strscpy(tl_name, dma_fence_timeline_name(fence), sizeof(tl_name));
+	rcu_read_unlock();
 
 	SDE_ERROR(
 		"fence drv name:%s timeline name:%s seqno:0x%llx timeline:%s signaled:0x%x status:%d flags:0x%x\n",
-		fence->ops->get_driver_name(fence),
-		fence->ops->get_timeline_name(fence),
+		drv_name, tl_name,
 		fence->seqno, timeline_str,
-		fence->ops->signaled ?
-		fence->ops->signaled(fence) : 0xffffffff,
-		dma_fence_get_status(fence), fence->flags);
+		signaled, status, fence->flags);
 }
 
 static void sde_fence_dump_user_fds_info(struct dma_fence *base_fence)
@@ -574,7 +588,7 @@ signed long sde_sync_wait(void *fnc, long timeout_ms)
 			if (status == -EINVAL) {
 				SDE_INFO("spec fence bind failure status:%d\n", status);
 				rc = -EBADF;
-			} else if (fence->ops->signaled && fence->ops->signaled(fence)) {
+			} else if (dma_fence_is_signaled(fence)) {
 				SDE_INFO("spec fence status:%d\n", status);
 			} else {
 				sde_fence_dump(fence);
@@ -597,13 +611,17 @@ uint32_t sde_sync_get_name_prefix(void *fence)
 	if (!fence)
 		return 0;
 
-	name = f->ops->get_driver_name(f);
-	if (!name)
+	rcu_read_lock();
+	name = dma_fence_driver_name(f);
+	if (!name) {
+		rcu_read_unlock();
 		return 0;
+	}
 
 	prefix = 0x0;
 	for (i = 0; i < sizeof(uint32_t) && name[i]; ++i)
 		prefix = (prefix << CHAR_BIT) | name[i];
+	rcu_read_unlock();
 
 	return prefix;
 }
@@ -698,8 +716,6 @@ static struct dma_fence_ops sde_fence_ops = {
 	.signaled = sde_fence_signaled,
 	.wait = dma_fence_default_wait,
 	.release = sde_fence_release,
-	.fence_value_str = sde_fence_value_str,
-	.timeline_value_str = sde_fence_timeline_value_str,
 };
 
 /**
@@ -782,7 +798,7 @@ struct sde_fence_context *sde_fence_init(const char *name, uint32_t drm_id)
 		return ERR_PTR(-ENOMEM);
 	}
 
-	strlcpy(ctx->name, name, ARRAY_SIZE(ctx->name));
+	strscpy(ctx->name, name, ARRAY_SIZE(ctx->name));
 	ctx->drm_id = drm_id;
 	kref_init(&ctx->kref);
 	ctx->context = dma_fence_context_alloc(1);
@@ -905,8 +921,8 @@ void sde_fence_signal(struct sde_fence_context *ctx, ktime_t ts,
 
 		if ((int)(ctx->done_count - ctx->commit_count) < 0) {
 			SDE_DEBUG(
-			  "timeline reset attempt! done count:%d commit:%d\n",
-				ctx->done_count, ctx->commit_count);
+			  "timeline reset attempt! ctx:0x%x done count:%d commit:%d\n",
+				ctx->drm_id, ctx->done_count, ctx->commit_count);
 			ctx->done_count = ctx->commit_count;
 			SDE_EVT32(ctx->drm_id, ctx->done_count,
 				ctx->commit_count, ktime_to_us(ts),
@@ -920,18 +936,11 @@ void sde_fence_signal(struct sde_fence_context *ctx, ktime_t ts,
 		SDE_DEBUG("fence_signal:done count:%d commit count:%d\n",
 					ctx->done_count, ctx->commit_count);
 	} else {
-		struct mi_event_info mi_event = {
-			.event_type = MI_EVENT_FENCE_SIGNAL_ERR,
-			.event_type_param1 = ctx->done_count,
-			.event_type_param2 = ctx->commit_count,
-		};
-
 		SDE_ERROR("extra signal attempt! done count:%d commit:%d\n",
 					ctx->done_count, ctx->commit_count);
 		SDE_EVT32(ctx->drm_id, ctx->done_count, ctx->commit_count,
 			ktime_to_us(ts), fence_event, SDE_EVTLOG_FATAL);
 		spin_unlock_irqrestore(&ctx->lock, flags);
-		mi_disp_mievent_int(MI_DISP_PRIMARY, &mi_event);
 		return;
 	}
 	spin_unlock_irqrestore(&ctx->lock, flags);
@@ -972,17 +981,24 @@ void sde_fence_timeline_status(struct sde_fence_context *ctx,
 void sde_fence_list_dump(struct dma_fence *fence, struct seq_file **s)
 {
 	char timeline_str[TIMELINE_VAL_LENGTH];
+	const struct dma_fence_ops *ops;
+	u32 signaled = 0xffffffff;
 
-	if (fence->ops->timeline_value_str)
-		fence->ops->timeline_value_str(fence,
-		timeline_str, TIMELINE_VAL_LENGTH);
+	/* k618: dma_fence_ops has no timeline_value_str since 6.16 */
+	timeline_str[0] = '\0';
 
+	rcu_read_lock();
+	ops = rcu_dereference(fence->ops);
+	if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags))
+		signaled = 1;
+	else if (ops && ops->signaled)
+		signaled = ops->signaled(fence);
 	seq_printf(*s, "fence name:%s timeline name:%s seqno:0x%llx timeline:%s signaled:0x%x\n",
-		fence->ops->get_driver_name(fence),
-		fence->ops->get_timeline_name(fence),
+		dma_fence_driver_name(fence),
+		dma_fence_timeline_name(fence),
 		fence->seqno, timeline_str,
-		fence->ops->signaled ?
-		fence->ops->signaled(fence) : 0xffffffff);
+		signaled);
+	rcu_read_unlock();
 }
 
 void sde_debugfs_timeline_dump(struct sde_fence_context *ctx,

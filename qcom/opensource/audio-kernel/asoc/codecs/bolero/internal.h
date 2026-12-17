@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _BOLERO_INTERNAL_H
@@ -28,6 +29,10 @@ struct bolero_priv {
 	struct device *dev;
 	struct snd_soc_component *component;
 	struct regmap *regmap;
+#ifdef OPLUS_ARCH_EXTENDS
+	//Modify for sound card register fail Qcom case05379864, CR2984760
+	struct mutex macro_lock;
+#endif
 	struct mutex io_lock;
 	struct mutex clk_lock;
 	struct mutex vote_lock;
@@ -47,6 +52,7 @@ struct bolero_priv {
 	struct clk *lpass_audio_hw_vote;
 	int core_hw_vote_count;
 	int core_audio_vote_count;
+	int core_clk_vote_count;
 
 	/* Entry for version info */
 	struct snd_info_entry *entry;

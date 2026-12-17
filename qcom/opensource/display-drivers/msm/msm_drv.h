@@ -44,14 +44,19 @@
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_plane_helper.h>
 #include <drm/drm_fb_helper.h>
+#include <drm/drm_framebuffer.h>
+#include <drm/drm_blend.h>
 #include <drm/msm_drm.h>
 #include <drm/sde_drm.h>
 #include <drm/drm_file.h>
 #include <drm/drm_gem.h>
-#include <drm/drm_dsc.h>
+#include <drm/display/drm_dsc.h>
 #include <drm/drm_bridge.h>
 
 #include "sde_power_handle.h"
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+#include <drm/msm_drm_iris.h>
+#endif
 
 #define GET_MAJOR_REV(rev)		((rev) >> 28)
 #define GET_MINOR_REV(rev)		(((rev) >> 16) & 0xFFF)
@@ -118,6 +123,7 @@ enum msm_mdp_plane_property {
 	PLANE_PROP_FP16_GC,
 	PLANE_PROP_FP16_CSC,
 
+
 	/* # of blob properties */
 	PLANE_PROP_BLOBCOUNT,
 
@@ -180,6 +186,9 @@ enum msm_mdp_crtc_property {
 	CRTC_PROP_SECURITY_LEVEL,
 	CRTC_PROP_IDLE_TIMEOUT,
 	CRTC_PROP_DEST_SCALER,
+#ifdef OPLUS_FEATURE_DISPLAY
+	CRTC_PROP_CUSTOM,
+#endif /* OPLUS_FEATURE_DISPLAY */
 	CRTC_PROP_CAPTURE_OUTPUT,
 
 	CRTC_PROP_IDLE_PC_STATE,
@@ -225,6 +234,7 @@ enum msm_mdp_conn_property {
 	CONNECTOR_PROP_DIMMING_MIN_BL,
 	CONNECTOR_PROP_EARLY_FENCE_LINE,
 	CONNECTOR_PROP_DYN_TRANSFER_TIME,
+	CONNECTOR_PROP_BRIGHTNESS,
 
 	/* enum/bitmask properties */
 	CONNECTOR_PROP_TOPOLOGY_NAME,
@@ -240,10 +250,30 @@ enum msm_mdp_conn_property {
 	CONNECTOR_PROP_DSC_MODE,
 	CONNECTOR_PROP_WB_USAGE_TYPE,
 
-/* LQ.LCM - 2023.2.7 - transplant mi disp from zeus start */
-	CONNECTOR_PROP_MI_LAYER_INFO,
-	CONNECTOR_PROP_QSYNC_MIN_FPS_INDEX,
-/* LQ.LCM - 2023.2.7 - end modify */
+#ifdef OPLUS_FEATURE_DISPLAY
+	// Prop to store sync panel backlight level
+	CONNECTOR_PROP_SYNC_BACKLIGHT_LEVEL,
+	CONNECTOR_PROP_SET_BACKLIGHT_NITS,
+	CONNECTOR_PROP_SET_DIMMING_SCALE,
+	CONNECTOR_PROP_SET_OSC_STATUS,
+#endif /* OPLUS_FEATURE_DISPLAY */
+
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+	CONNECTOR_PROP_ADFR_MIN_FPS,
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
+
+#ifdef OPLUS_FEATURE_DISPLAY_HIGH_PRECISION
+	CONNECTOR_PROP_HIGH_PRECISION_FPS,
+#endif /* OPLUS_FEATURE_DISPLAY_HIGH_PRECISION */
+
+#ifdef OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT
+	CONNECTOR_PROP_HBM_ENABLE,
+#endif /* OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT */
+
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+	CONNECTOR_PROP_PANEL_LEVEL,
+	CONNECTOR_PROP_IRIS_SET_METADATA,
+#endif
 
 	/* total # of properties */
 	CONNECTOR_PROP_COUNT
@@ -1085,6 +1115,10 @@ struct msm_drm_private {
 
 	struct mutex vm_client_lock;
 	struct list_head vm_client_list;
+
+#ifdef OPLUS_FEATURE_DISPLAY
+	struct mutex dspp_lock;
+#endif /* OPLUS_FEATURE_DISPLAY */
 };
 
 /* get struct msm_kms * from drm_device * */
@@ -1235,6 +1269,8 @@ void msm_gem_put_vaddr(struct drm_gem_object *obj);
 int msm_gem_madvise(struct drm_gem_object *obj, unsigned madv);
 int msm_gem_cpu_prep(struct drm_gem_object *obj, uint32_t op, ktime_t *timeout);
 int msm_gem_cpu_fini(struct drm_gem_object *obj);
+/* k618: 6.18 has no drm_device.struct_mutex; this is the driver's own GEM lock */
+extern struct mutex k618_gem_lock;
 void msm_gem_free_object(struct drm_gem_object *obj);
 int msm_gem_new_handle(struct drm_device *dev, struct drm_file *file,
 		uint32_t size, uint32_t flags, uint32_t *handle, char *name);
@@ -1265,7 +1301,8 @@ struct drm_framebuffer *msm_framebuffer_init(struct drm_device *dev,
 		const struct drm_mode_fb_cmd2 *mode_cmd,
 		struct drm_gem_object **bos);
 struct drm_framebuffer *msm_framebuffer_create(struct drm_device *dev,
-		struct drm_file *file, const struct drm_mode_fb_cmd2 *mode_cmd);
+		struct drm_file *file, const struct drm_format_info *k618_info,
+		const struct drm_mode_fb_cmd2 *mode_cmd);
 int msm_framebuffer_set_cache_hint(struct drm_framebuffer *fb,
 		u32 flags, u32 rd_type, u32 wr_type);
 int msm_framebuffer_get_cache_hint(struct drm_framebuffer *fb,

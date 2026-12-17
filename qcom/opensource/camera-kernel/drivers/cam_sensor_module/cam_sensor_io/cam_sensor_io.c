@@ -76,14 +76,20 @@ int32_t camera_io_dev_read(struct camera_io_master *io_master_info,
 	if (io_master_info->master_type == CCI_MASTER) {
 		return cam_cci_i2c_read(io_master_info->cci_client,
 			addr, data, addr_type, data_type);
-	} else if (io_master_info->master_type == I2C_MASTER) {
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	} else if(io_master_info->master_type == I2C_MASTER && \
+							io_master_info->use_i2c_smbus){
+		return cam_qup_i2c_read_smbus(io_master_info->client,
+			addr, data, addr_type, data_type);
+#endif
+	}else if (io_master_info->master_type == I2C_MASTER) {
 		return cam_qup_i2c_read(io_master_info->client,
 			addr, data, addr_type, data_type);
 	} else if (io_master_info->master_type == SPI_MASTER) {
 		return cam_spi_read(io_master_info,
 			addr, data, addr_type, data_type);
 	} else {
-		CAM_DBG(CAM_SENSOR, "Invalid Comm. Master:%d",
+		CAM_ERR(CAM_SENSOR, "Invalid Comm. Master:%d",
 			io_master_info->master_type);
 		return -EINVAL;
 	}
@@ -133,7 +139,13 @@ int32_t camera_io_dev_write(struct camera_io_master *io_master_info,
 	if (io_master_info->master_type == CCI_MASTER) {
 		return cam_cci_i2c_write_table(io_master_info,
 			write_setting);
-	} else if (io_master_info->master_type == I2C_MASTER) {
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	}else if(io_master_info->master_type == I2C_MASTER && \
+							io_master_info->use_i2c_smbus){
+		return cam_qup_i2c_write_table_smbus(io_master_info,
+				write_setting);
+#endif
+	}else if (io_master_info->master_type == I2C_MASTER) {
 		return cam_qup_i2c_write_table(io_master_info,
 			write_setting);
 	} else if (io_master_info->master_type == SPI_MASTER) {

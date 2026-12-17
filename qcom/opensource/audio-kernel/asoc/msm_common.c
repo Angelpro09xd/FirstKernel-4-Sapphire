@@ -6,8 +6,10 @@
 
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
+#include <linux/cpu.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
+#include <linux/cpu.h>
 #include <linux/of_device.h>
 #include <sound/control.h>
 #include <sound/core.h>
@@ -76,8 +78,14 @@ static bool vote_against_sleep_enable;
 
 static struct dev_pm_qos_request latency_pm_qos_req; /* pm_qos request */
 static unsigned int qos_client_active_cnt;
+#ifndef OPLUS_ARCH_EXTENDS
+/* Modify for close cpu0~2 lpm */
 /* set audio task affinity to core 1 & 2 */
 static const unsigned int audio_core_list[] = {1, 2};
+#else /* OPLUS_ARCH_EXTENDS */
+/* set audio task affinity to core 0 & 1 & 2 */
+static const unsigned int audio_core_list[] = {0, 1, 2};
+#endif /* OPLUS_ARCH_EXTENDS */
 static cpumask_t audio_cpu_map = CPU_MASK_NONE;
 static struct dev_pm_qos_request *msm_audio_req = NULL;
 static bool kregister_pm_qos_latency_controls = false;
@@ -223,9 +231,9 @@ static void check_userspace_service_state(struct snd_soc_pcm_runtime *rtd,
 						struct msm_common_pdata *pdata)
 {
 	dev_info(rtd->card->dev,"%s: pcm_id %d state %d\n", __func__,
-				rtd->num, pdata->aud_dev_state[rtd->num]);
+				rtd->id, pdata->aud_dev_state[rtd->id]);
 
-	if (pdata->aud_dev_state[rtd->num] == DEVICE_ENABLE) {
+	if (pdata->aud_dev_state[rtd->id] == DEVICE_ENABLE) {
 		dev_info(rtd->card->dev, "%s userspace service crashed\n",
 					__func__);
 		if (pdata->dsp_sessions_closed == 0) {
@@ -240,7 +248,7 @@ static void check_userspace_service_state(struct snd_soc_pcm_runtime *rtd,
 			pdata->dsp_sessions_closed = 1;
 		}
 		/*Reset the state as sysfs node wont be triggred*/
-		pdata->aud_dev_state[rtd->num] = 0;
+		pdata->aud_dev_state[rtd->id] = 0;
 	}
 }
 
@@ -943,7 +951,7 @@ void msm_common_get_backend_name(const char *stream_name, char **backend_name)
 	if (!(*backend_name))
 		return;
 
-	strlcpy(*backend_name, arg, ARRAY_SZ);
+	strscpy(*backend_name, arg, ARRAY_SZ);
 }
 
 static void msm_audio_update_qos_request(u32 latency)
@@ -1064,7 +1072,19 @@ static int msm_register_pm_qos_latency_controls(struct snd_soc_pcm_runtime *rtd)
 	if (!lpass_cdc_component) {
 		pr_err("%s: could not find component for lpass-cdc\n",
 				__func__);
+#ifdef OPLUS_ARCH_EXTENDS
+		//if lpass-cdc driver name is not found, go ahead to loop up bolero_codec drvier name.
+		lpass_cdc_component = snd_soc_rtdcom_lookup(rtd, "bolero_codec");
+		if (!lpass_cdc_component) {
+			pr_err("%s: could not find component for bolero_codec\n",
+					__func__);
+			return -EINVAL;
+		} else {
+			pr_debug("%s: find component for bolero_codec\n", __func__);
+		}
+#else
 		return -EINVAL;
+#endif /* OPLUS_ARCH_EXTENDS */
 	}
 
 	ret = snd_soc_add_component_controls(lpass_cdc_component,
@@ -1079,7 +1099,7 @@ static int msm_register_pm_qos_latency_controls(struct snd_soc_pcm_runtime *rtd)
 
 int msm_common_dai_link_init(struct snd_soc_pcm_runtime *rtd)
 {
-	struct snd_soc_dai *codec_dai = asoc_rtd_to_codec(rtd, 0);
+	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
 	struct snd_soc_component *component = NULL;
 	struct snd_soc_dai_link *dai_link = rtd->dai_link;
 	struct device *dev = rtd->card->dev;
@@ -1148,8 +1168,8 @@ int msm_common_dai_link_init(struct snd_soc_pcm_runtime *rtd)
 			pdata->id = SLIM;
 		} else {
 			pdata->id = CODEC_DMA;
-			if (rtd->num_codecs <= MAX_CODEC_DAI) {
-				pdata->num_codec_dai = rtd->num_codecs;
+			if (rtd->dai_link->num_codecs <= MAX_CODEC_DAI) {
+				pdata->num_codec_dai = rtd->dai_link->num_codecs;
 				for_each_rtd_codec_dais(rtd, index, codec_dai) {
 					pdata->dai[index] = codec_dai;
 				}

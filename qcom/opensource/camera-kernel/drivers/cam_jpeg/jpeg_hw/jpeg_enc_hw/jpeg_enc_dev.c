@@ -148,8 +148,7 @@ static int cam_jpeg_enc_probe(struct platform_device *pdev)
 	core_info = (struct cam_jpeg_enc_device_core_info *)
 		jpeg_enc_dev->core_info;
 
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev) {
 		CAM_ERR(CAM_JPEG, " No jpeg_enc hardware info");
 		rc = -EINVAL;

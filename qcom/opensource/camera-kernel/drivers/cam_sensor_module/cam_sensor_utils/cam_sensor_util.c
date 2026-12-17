@@ -1,22 +1,52 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2019, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/kernel.h>
 #include "cam_sensor_util.h"
 #include "cam_mem_mgr.h"
 #include "cam_res_mgr_api.h"
+#include "wl2866d.h"
+
+#define MAX_DELAY_TIME 65420
+#define DELAY_SETP 1000
 
 #define CAM_SENSOR_PINCTRL_STATE_SLEEP "cam_suspend"
 #define CAM_SENSOR_PINCTRL_STATE_DEFAULT "cam_default"
-
-/* xiaomi: distinguish front i && ii dvdd voltage */
-#define CAM_SENSOR_FRONT_MIN_VOLTAGE 1050000
-#define CAM_SENSOR_FRONT_MAX_VOLTAGE 1200000
+#ifdef CONFIG_CAMERA_FLASH_PWM
+#define CAM_PWM_PINCTRL_STATE_DEFAULT "pwm_default"
+#define CAM_PWM_PINCTRL_STATE_SLEEP "pwm_suspend"
+#endif
 
 #define VALIDATE_VOLTAGE(min, max, config_val) ((config_val) && \
 	(config_val >= min) && (config_val <= max))
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+extern int fan53870_cam_ldo_disable(int LDO_NUM);
+extern int fan53870_cam_ldo_set_voltage(int LDO_NUM, int set_mv);
+extern struct mutex cam_ldo_mutex;
+static int user_cnt[7]={0};
+#endif
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+typedef enum {
+       EXT_NONE=-1,
+       EXT_LDO1,
+       EXT_LDO2,
+       EXT_LDO3,
+       EXT_LDO4,
+       EXT_LDO5,
+       EXT_LDO6,
+       EXT_LDO7,
+       EXT_MAX
+} EXT_SELECT;
+
+extern int wl2868c_check_ldo_status(void);
+extern int wl2868c_ldo_enable(EXT_SELECT ldonum,unsigned int value);
+extern int wl2868c_ldo_disable(EXT_SELECT ldonum,unsigned int value);
+#endif
 
 static struct i2c_settings_list*
 	cam_sensor_get_i2c_ptr(struct i2c_settings_array *i2c_reg_settings,
@@ -153,10 +183,11 @@ int32_t cam_sensor_handle_random_write(
 	struct list_head **list)
 {
 	struct i2c_settings_list  *i2c_list;
-	int32_t rc = 0, cnt;
+	int32_t rc = 0, cnt, payload_count;
 
+	payload_count = cam_cmd_i2c_random_wr->header.count;
 	i2c_list = cam_sensor_get_i2c_ptr(i2c_reg_settings,
-		cam_cmd_i2c_random_wr->header.count);
+						payload_count);
 	if (i2c_list == NULL ||
 		i2c_list->i2c_settings.reg_setting == NULL) {
 		CAM_ERR(CAM_SENSOR, "Failed in allocating i2c_list");
@@ -165,15 +196,14 @@ int32_t cam_sensor_handle_random_write(
 
 	*cmd_length_in_bytes = (sizeof(struct i2c_rdwr_header) +
 		sizeof(struct i2c_random_wr_payload) *
-		(cam_cmd_i2c_random_wr->header.count));
+		payload_count);
 	i2c_list->op_code = CAM_SENSOR_I2C_WRITE_RANDOM;
 	i2c_list->i2c_settings.addr_type =
 		cam_cmd_i2c_random_wr->header.addr_type;
 	i2c_list->i2c_settings.data_type =
 		cam_cmd_i2c_random_wr->header.data_type;
 
-	for (cnt = 0; cnt < (cam_cmd_i2c_random_wr->header.count);
-		cnt++) {
+	for (cnt = 0; cnt < payload_count; cnt++) {
 		i2c_list->i2c_settings.reg_setting[cnt].reg_addr =
 			cam_cmd_i2c_random_wr->random_wr_payload[cnt].reg_addr;
 		i2c_list->i2c_settings.reg_setting[cnt].reg_data =
@@ -193,10 +223,11 @@ static int32_t cam_sensor_handle_continuous_write(
 	struct list_head **list)
 {
 	struct i2c_settings_list *i2c_list;
-	int32_t rc = 0, cnt;
+	int32_t rc = 0, cnt, payload_count;
 
+	payload_count = cam_cmd_i2c_continuous_wr->header.count;
 	i2c_list = cam_sensor_get_i2c_ptr(i2c_reg_settings,
-		cam_cmd_i2c_continuous_wr->header.count);
+						payload_count);
 	if (i2c_list == NULL ||
 		i2c_list->i2c_settings.reg_setting == NULL) {
 		CAM_ERR(CAM_SENSOR, "Failed in allocating i2c_list");
@@ -206,7 +237,7 @@ static int32_t cam_sensor_handle_continuous_write(
 	*cmd_length_in_bytes = (sizeof(struct i2c_rdwr_header) +
 		sizeof(cam_cmd_i2c_continuous_wr->reg_addr) +
 		sizeof(struct cam_cmd_read) *
-		(cam_cmd_i2c_continuous_wr->header.count));
+		(payload_count));
 	if (cam_cmd_i2c_continuous_wr->header.op_code ==
 		CAMERA_SENSOR_I2C_OP_CONT_WR_BRST)
 		i2c_list->op_code = CAM_SENSOR_I2C_WRITE_BURST;
@@ -223,8 +254,7 @@ static int32_t cam_sensor_handle_continuous_write(
 	i2c_list->i2c_settings.size =
 		cam_cmd_i2c_continuous_wr->header.count;
 
-	for (cnt = 0; cnt < (cam_cmd_i2c_continuous_wr->header.count);
-		cnt++) {
+	for (cnt = 0; cnt < payload_count; cnt++) {
 		i2c_list->i2c_settings.reg_setting[cnt].reg_addr =
 			cam_cmd_i2c_continuous_wr->reg_addr;
 		i2c_list->i2c_settings.reg_setting[cnt].reg_data =
@@ -267,6 +297,7 @@ static int32_t cam_sensor_get_io_buffer(
 			CAM_ERR(CAM_SENSOR,
 				"invalid size:io_cfg->offsets[0]: %d, buf_size: %d",
 				io_cfg->offsets[0], buf_size);
+			cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
 			return -EINVAL;
 		}
 		i2c_settings->read_buff =
@@ -278,6 +309,7 @@ static int32_t cam_sensor_get_io_buffer(
 			io_cfg->direction);
 		rc = -EINVAL;
 	}
+	cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
 	return rc;
 }
 
@@ -466,6 +498,7 @@ int cam_sensor_i2c_command_parser(
 			(cmd_desc[i].offset >
 			(len_of_buff - sizeof(struct common_header)))) {
 			CAM_ERR(CAM_SENSOR, "buffer provided too small");
+			cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
 			return -EINVAL;
 		}
 		cmd_buf = (uint32_t *)generic_ptr;
@@ -474,6 +507,7 @@ int cam_sensor_i2c_command_parser(
 		remain_len -= cmd_desc[i].offset;
 		if (remain_len < cmd_desc[i].length) {
 			CAM_ERR(CAM_SENSOR, "buffer provided too small");
+			cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
 			return -EINVAL;
 		}
 
@@ -725,9 +759,12 @@ int cam_sensor_i2c_command_parser(
 			}
 		}
 		i2c_reg_settings->is_settings_valid = 1;
+		cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
 	}
+	return rc;
 
 end:
+	cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
 	return rc;
 }
 
@@ -901,7 +938,12 @@ int32_t msm_camera_fill_vreg_params(
 
 	num_vreg = soc_info->num_rgltr;
 
+	#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	CAM_INFO(CAM_SENSOR, "Read regulator num: %d", num_vreg);
+	if ((num_vreg < 0) || (num_vreg > CAM_SOC_MAX_REGULATOR)) {
+	#else
 	if ((num_vreg <= 0) || (num_vreg > CAM_SOC_MAX_REGULATOR)) {
+	#endif
 		CAM_ERR(CAM_SENSOR, "failed: num_vreg %d", num_vreg);
 		return -EINVAL;
 	}
@@ -928,15 +970,6 @@ int32_t msm_camera_fill_vreg_params(
 					if (VALIDATE_VOLTAGE(
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
-						power_setting[i].config_val)) {
-						soc_info->rgltr_min_volt[j] =
-						soc_info->rgltr_max_volt[j] =
-						power_setting[i].config_val;
-					}
-					/* xiaomi: allow front dvdd 1.05V..1.2V */
-					else if (VALIDATE_VOLTAGE(
-						CAM_SENSOR_FRONT_MIN_VOLTAGE,
-						CAM_SENSOR_FRONT_MAX_VOLTAGE,
 						power_setting[i].config_val)) {
 						soc_info->rgltr_min_volt[j] =
 						soc_info->rgltr_max_volt[j] =
@@ -998,6 +1031,19 @@ int32_t msm_camera_fill_vreg_params(
 			if (j == num_vreg)
 				power_setting[i].seq_val = INVALID_VREG;
 			break;
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+		case SENSOR_EXT_L1:
+		case SENSOR_EXT_L2:
+		case SENSOR_EXT_L3:
+		case SENSOR_EXT_L4:
+		case SENSOR_EXT_L5:
+		case SENSOR_EXT_L6:
+		case SENSOR_EXT_L7:
+			CAM_DBG(CAM_SENSOR, "seq type %d config val %ld", power_setting[i].seq_type, power_setting[i].config_val);
+			power_setting[i].seq_val = 50;
+			break;
+#endif
 
 		case SENSOR_VAF:
 			for (j = 0; j < num_vreg; j++) {
@@ -1136,6 +1182,31 @@ int cam_sensor_util_request_gpio_table(
 }
 
 
+#ifndef OPLUS_FEATURE_CAMERA_COMMON
+static int cam_sensor_wl2866d_ctrl(enum msm_camera_power_seq_type seq_type,
+	long config_val, uint16_t delay)
+{
+	int rc = 0, retry;
+	int wl2866_iotype = ((int)seq_type) - SENSOR_WL2866D_DVDD1;
+	uint16_t wl2866_time_delay;
+
+	for (retry = 0; retry < 3; retry++) {
+		rc = wl2866d_camera_power_control(wl2866_iotype, config_val);
+		if (rc >= 0)
+			break;
+	}
+	if (rc < 0)
+		return rc;
+
+	wl2866_time_delay = DELAY_SETP * delay;
+	if (MAX_DELAY_TIME < wl2866_time_delay)
+		wl2866_time_delay = MAX_DELAY_TIME;
+	if (wl2866_time_delay)
+		usleep_range(wl2866_time_delay, wl2866_time_delay + 100);
+	return 0;
+}
+#endif
+
 static int32_t cam_sensor_validate(void *ptr, size_t remain_buf)
 {
 	struct common_header *cmm_hdr = (struct common_header *)ptr;
@@ -1166,22 +1237,29 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 	int32_t i = 0, pwr_up = 0, pwr_down = 0;
 	struct cam_sensor_power_setting *pwr_settings;
 	void *ptr = cmd_buf, *scr;
-	struct cam_cmd_power *pwr_cmd = (struct cam_cmd_power *)cmd_buf;
 	struct common_header *cmm_hdr = (struct common_header *)cmd_buf;
+	struct cam_cmd_power *pwr_cmd =
+		kzalloc(sizeof(struct cam_cmd_power), GFP_KERNEL);
+	if (!pwr_cmd)
+		return -ENOMEM;
+	memcpy(pwr_cmd, cmd_buf, sizeof(struct cam_cmd_power));
 
 	if (!pwr_cmd || !cmd_length || cmd_buf_len < (size_t)cmd_length ||
 		cam_sensor_validate(cmd_buf, cmd_buf_len)) {
 		CAM_ERR(CAM_SENSOR, "Invalid Args: pwr_cmd %pK, cmd_length: %d",
 			pwr_cmd, cmd_length);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto free_power_command;
 	}
 
 	power_info->power_setting_size = 0;
 	power_info->power_setting =
 		kzalloc(sizeof(struct cam_sensor_power_setting) *
 			MAX_POWER_CONFIG, GFP_KERNEL);
-	if (!power_info->power_setting)
-		return -ENOMEM;
+	if (!power_info->power_setting) {
+		rc = -ENOMEM;
+		goto free_power_command;
+	}
 
 	power_info->power_down_setting_size = 0;
 	power_info->power_down_setting =
@@ -1191,7 +1269,8 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 		kfree(power_info->power_setting);
 		power_info->power_setting = NULL;
 		power_info->power_setting_size = 0;
-		return -ENOMEM;
+		rc = -ENOMEM;
+		goto free_power_command;
 	}
 
 	while (tot_size < cmd_length) {
@@ -1224,14 +1303,18 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 			scr = ptr + sizeof(struct cam_cmd_power);
 			tot_size = tot_size + sizeof(struct cam_cmd_power);
 
+			struct cam_power_settings *ps =
+				(struct cam_power_settings *)((u8 *)ptr +
+				offsetof(struct cam_cmd_power, power_settings));
+
 			if (pwr_cmd->count == 0)
 				CAM_WARN(CAM_SENSOR, "pwr_up_size is zero");
 
 			for (i = 0; i < pwr_cmd->count; i++, pwr_up++) {
 				power_info->power_setting[pwr_up].seq_type =
-				pwr_cmd->power_settings[i].power_seq_type;
+				ps[i].power_seq_type;
 				power_info->power_setting[pwr_up].config_val =
-				pwr_cmd->power_settings[i].config_val_low;
+				ps[i].config_val_low;
 				power_info->power_setting[pwr_up].delay = 0;
 				if (i) {
 					scr = scr +
@@ -1331,18 +1414,23 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 				goto free_power_settings;
 			}
 
-			if (pwr_cmd->count == 0)
-				CAM_ERR(CAM_SENSOR, "pwr_down size is zero");
+			{
+				struct cam_power_settings *ps =
+					(struct cam_power_settings *)((u8 *)ptr +
+					offsetof(struct cam_cmd_power, power_settings));
 
-			for (i = 0; i < pwr_cmd->count; i++, pwr_down++) {
-				pwr_settings =
-				&power_info->power_down_setting[pwr_down];
-				pwr_settings->seq_type =
-				pwr_cmd->power_settings[i].power_seq_type;
-				pwr_settings->config_val =
-				pwr_cmd->power_settings[i].config_val_low;
-				power_info->power_down_setting[pwr_down].delay
-					= 0;
+				if (pwr_cmd->count == 0)
+					CAM_ERR(CAM_SENSOR, "pwr_down size is zero");
+
+				for (i = 0; i < pwr_cmd->count; i++, pwr_down++) {
+					pwr_settings =
+					&power_info->power_down_setting[pwr_down];
+					pwr_settings->seq_type =
+					ps[i].power_seq_type;
+					pwr_settings->config_val =
+					ps[i].config_val_low;
+					power_info->power_down_setting[pwr_down].delay
+						= 0;
 				if (i) {
 					scr = scr +
 						sizeof(
@@ -1352,16 +1440,17 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 						sizeof(
 						struct cam_power_settings);
 				}
-				if (tot_size > cmd_length) {
-					CAM_ERR(CAM_SENSOR,
-						"Command Buffer is wrong");
-					rc = -EINVAL;
-					goto free_power_settings;
-				}
-				CAM_DBG(CAM_SENSOR,
-					"Seq Type[%d]: %d Config_val: %ld",
-					pwr_down, pwr_settings->seq_type,
-					pwr_settings->config_val);
+			if (tot_size > cmd_length) {
+				CAM_ERR(CAM_SENSOR,
+					"Command Buffer is wrong");
+				rc = -EINVAL;
+				goto free_power_settings;
+			}
+			CAM_DBG(CAM_SENSOR,
+				"Seq Type[%d]: %d Config_val: %ld",
+				pwr_down, pwr_settings->seq_type,
+				pwr_settings->config_val);
+			}
 			}
 			last_cmd_type = CAMERA_SENSOR_CMD_TYPE_PWR_DOWN;
 			ptr = (void *) scr;
@@ -1375,7 +1464,7 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 		}
 	}
 
-	return rc;
+	goto free_power_command;
 free_power_settings:
 	kfree(power_info->power_down_setting);
 	kfree(power_info->power_setting);
@@ -1383,6 +1472,9 @@ free_power_settings:
 	power_info->power_setting = NULL;
 	power_info->power_down_setting_size = 0;
 	power_info->power_setting_size = 0;
+free_power_command:
+	kfree(pwr_cmd);
+	pwr_cmd = NULL;
 	return rc;
 }
 
@@ -1427,6 +1519,10 @@ int cam_get_dt_power_setting_data(struct device_node *of_node,
 			ps[i].seq_type = SENSOR_VANA;
 		} else if (!strcmp(seq_name, "cam_clk")) {
 			ps[i].seq_type = SENSOR_MCLK;
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+		} else if (!strcmp(seq_name, "cam_reset")) {
+			ps[i].seq_type = SENSOR_RESET;
+#endif
 		} else {
 			CAM_ERR(CAM_SENSOR, "unrecognized seq-type %s",
 				seq_name);
@@ -1701,27 +1797,6 @@ int cam_sensor_util_init_gpio_pin_tbl(
 		rc = 0;
 	}
 
-	rc = of_property_read_u32(of_node, "gpio-custom3", &val);
-	if (rc != -EINVAL) {
-		if (rc < 0) {
-			CAM_ERR(CAM_SENSOR,
-				"read gpio-custom3 failed rc %d", rc);
-			goto free_gpio_info;
-		} else if (val >= gpio_array_size) {
-			CAM_ERR(CAM_SENSOR, "gpio-custom3 invalid %d", val);
-			rc = -EINVAL;
-			goto free_gpio_info;
-		}
-		gpio_num_info->gpio_num[SENSOR_CUSTOM_GPIO3] =
-			gconf->cam_gpio_common_tbl[val].gpio;
-		gpio_num_info->valid[SENSOR_CUSTOM_GPIO3] = 1;
-
-		CAM_DBG(CAM_SENSOR, "gpio-custom3 %d",
-			gpio_num_info->gpio_num[SENSOR_CUSTOM_GPIO3]);
-	} else {
-		rc = 0;
-	}
-
 	return rc;
 
 free_gpio_info:
@@ -1755,9 +1830,51 @@ int msm_camera_pinctrl_init(
 			"Failed to get the suspend state pinctrl handle");
 		return -EINVAL;
 	}
-
 	return 0;
 }
+
+#ifdef CONFIG_CAMERA_FLASH_PWM
+int msm_flash_pinctrl_init(
+	struct msm_pinctrl_info *sensor_pctrl, struct device *dev)
+{
+	sensor_pctrl->pinctrl = devm_pinctrl_get(dev);
+	if (IS_ERR_OR_NULL(sensor_pctrl->pinctrl)) {
+		CAM_DBG(CAM_SENSOR, "Getting pinctrl handle failed");
+		return -EINVAL;
+	}
+	sensor_pctrl->gpio_state_active =
+		pinctrl_lookup_state(sensor_pctrl->pinctrl,
+				CAM_SENSOR_PINCTRL_STATE_DEFAULT);
+	if (IS_ERR_OR_NULL(sensor_pctrl->gpio_state_active)) {
+		CAM_ERR(CAM_SENSOR,
+			"Failed to get the active state pinctrl handle");
+		return -EINVAL;
+	}
+	sensor_pctrl->gpio_state_suspend
+		= pinctrl_lookup_state(sensor_pctrl->pinctrl,
+				CAM_SENSOR_PINCTRL_STATE_SLEEP);
+	if (IS_ERR_OR_NULL(sensor_pctrl->gpio_state_suspend)) {
+		CAM_ERR(CAM_SENSOR,
+			"Failed to get the suspend state pinctrl handle");
+		return -EINVAL;
+	}
+	sensor_pctrl->pwm_state_active
+		= pinctrl_lookup_state(sensor_pctrl->pinctrl,
+				CAM_PWM_PINCTRL_STATE_DEFAULT);
+	if (IS_ERR_OR_NULL(sensor_pctrl->pwm_state_active)) {
+		CAM_ERR(CAM_SENSOR,
+			"Failed to get the pwm active state pinctrl handle");
+	}
+	sensor_pctrl->pwm_state_suspend
+		= pinctrl_lookup_state(sensor_pctrl->pinctrl,
+				CAM_PWM_PINCTRL_STATE_SLEEP);
+	if (IS_ERR_OR_NULL(sensor_pctrl->pwm_state_suspend)) {
+		CAM_ERR(CAM_SENSOR,
+			"Failed to get the pwm suspend state pinctrl handle");
+	}
+	return 0;
+}
+#endif
 
 int cam_sensor_bob_pwm_mode_switch(struct cam_hw_soc_info *soc_info,
 	int bob_reg_idx, bool flag)
@@ -1871,7 +1988,12 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 	gpio_num_info = ctrl->gpio_num_info;
 	num_vreg = soc_info->num_rgltr;
 
+	#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	CAM_INFO(CAM_SENSOR, "Read regulator num: %d", num_vreg);
+	if ((num_vreg < 0) || (num_vreg > CAM_SOC_MAX_REGULATOR)) {
+	#else
 	if ((num_vreg <= 0) || (num_vreg > CAM_SOC_MAX_REGULATOR)) {
+	#endif
 		CAM_ERR(CAM_SENSOR, "failed: num_vreg %d", num_vreg);
 		return -EINVAL;
 	}
@@ -1994,7 +2116,6 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 		case SENSOR_STANDBY:
 		case SENSOR_CUSTOM_GPIO1:
 		case SENSOR_CUSTOM_GPIO2:
-		case SENSOR_CUSTOM_GPIO3:
 			if (no_gpio) {
 				CAM_ERR(CAM_SENSOR, "request gpio failed");
 				goto power_up_failed;
@@ -2024,6 +2145,16 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 		case SENSOR_VAF_PWDM:
 		case SENSOR_CUSTOM_REG1:
 		case SENSOR_CUSTOM_REG2:
+			#ifdef OPLUS_FEATURE_CAMERA_COMMON
+			if ((power_setting->seq_val != INVALID_VREG) && (power_setting->seq_val >= (CAM_VREG_MAX - 1))) {
+				CAM_ERR(CAM_SENSOR, "vreg index %d >= max %d",
+					power_setting->seq_val,
+					CAM_VREG_MAX);
+				goto power_up_failed;
+			}
+
+			if ((power_setting->seq_val < num_vreg) && (power_setting->seq_val != INVALID_VREG)) {
+			#else
 			if (power_setting->seq_val == INVALID_VREG)
 				break;
 
@@ -2034,6 +2165,7 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 				goto power_up_failed;
 			}
 			if (power_setting->seq_val < num_vreg) {
+			#endif
 				CAM_DBG(CAM_SENSOR, "Enable Regulator");
 				vreg_idx = power_setting->seq_val;
 
@@ -2082,6 +2214,53 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 				goto power_up_failed;
 			}
 			break;
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+		case SENSOR_EXT_L1:
+		case SENSOR_EXT_L2:
+		case SENSOR_EXT_L3:
+		case SENSOR_EXT_L4:
+		case SENSOR_EXT_L5:
+		case SENSOR_EXT_L6:
+		case SENSOR_EXT_L7:
+			if((power_setting->seq_type-SENSOR_EXT_L1) >= 0 && (power_setting->seq_type-SENSOR_EXT_L1) <= 6)
+			{
+				mutex_lock(&cam_ldo_mutex);
+				if (true == wl2868c_check_ldo_status())
+				{
+					wl2868c_ldo_enable(power_setting->seq_type - SENSOR_EXT_L1 , power_setting->config_val);
+					CAM_INFO(CAM_SENSOR, "wl2868c seq type %d seq val %d config value %d ",
+							power_setting->seq_type, power_setting->seq_val, power_setting->config_val);
+				} else {
+					user_cnt[power_setting->seq_type-SENSOR_EXT_L1]++;
+					fan53870_cam_ldo_set_voltage(power_setting->seq_type - SENSOR_CUSTOM_GPIO2 , power_setting->config_val);
+					CAM_INFO(CAM_SENSOR, "fan53870 seq type %d seq val %d config value %d user_cnt %d",
+							power_setting->seq_type, power_setting->seq_val, power_setting->config_val,user_cnt[power_setting->seq_type-SENSOR_EXT_L1]);
+				}
+				mutex_unlock(&cam_ldo_mutex);
+			}
+			else
+			{
+				CAM_ERR(CAM_SENSOR, "error user_cnt overflow  power seq type %d",power_setting->seq_type);
+			}
+			break;
+#else
+		case SENSOR_WL2866D_DVDD1:
+		case SENSOR_WL2866D_DVDD2:
+		case SENSOR_WL2866D_AVDD1:
+		case SENSOR_WL2866D_AVDD2:
+			rc = cam_sensor_wl2866d_ctrl(power_setting->seq_type,
+				power_setting->config_val,
+				power_setting->delay);
+			if (rc < 0) {
+				CAM_ERR(CAM_SENSOR,
+					"wl2866d power up seq %d failed rc=%d",
+					power_setting->seq_type, rc);
+				goto power_up_failed;
+			}
+			break;
+#endif
+
 		default:
 			CAM_ERR(CAM_SENSOR, "error power seq type %d",
 				power_setting->seq_type);
@@ -2124,7 +2303,6 @@ power_up_failed:
 		case SENSOR_STANDBY:
 		case SENSOR_CUSTOM_GPIO1:
 		case SENSOR_CUSTOM_GPIO2:
-		case SENSOR_CUSTOM_GPIO3:
 			if (!gpio_num_info)
 				continue;
 			if (!gpio_num_info->valid
@@ -2251,7 +2429,12 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 	gpio_num_info = ctrl->gpio_num_info;
 	num_vreg = soc_info->num_rgltr;
 
+	#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	CAM_INFO(CAM_SENSOR, "Read regulator num: %d", num_vreg);
+	if ((num_vreg < 0) || (num_vreg > CAM_SOC_MAX_REGULATOR)) {
+	#else
 	if ((num_vreg <= 0) || (num_vreg > CAM_SOC_MAX_REGULATOR)) {
+	#endif
 		CAM_ERR(CAM_SENSOR, "failed: num_vreg %d", num_vreg);
 		return -EINVAL;
 	}
@@ -2292,8 +2475,10 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 		case SENSOR_STANDBY:
 		case SENSOR_CUSTOM_GPIO1:
 		case SENSOR_CUSTOM_GPIO2:
-		case SENSOR_CUSTOM_GPIO3:
-
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+			if (!gpio_num_info)
+				continue;
+#endif
 			if (!gpio_num_info->valid[pd->seq_type])
 				continue;
 
@@ -2310,6 +2495,13 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 		case SENSOR_VAF_PWDM:
 		case SENSOR_CUSTOM_REG1:
 		case SENSOR_CUSTOM_REG2:
+			#ifdef OPLUS_FEATURE_CAMERA_COMMON
+			ps = msm_camera_get_power_settings(
+				ctrl, pd->seq_type,
+				pd->seq_val);
+			if (ps) {
+				if ((pd->seq_val < num_vreg) && (pd->seq_val != INVALID_VREG)) {
+			#else
 			if (pd->seq_val == INVALID_VREG)
 				break;
 
@@ -2318,6 +2510,7 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 				pd->seq_val);
 			if (ps) {
 				if (pd->seq_val < num_vreg) {
+			#endif
 					CAM_DBG(CAM_SENSOR,
 						"Disable Regulator");
 					ret =  cam_soc_util_regulator_disable(
@@ -2362,6 +2555,57 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 				CAM_ERR(CAM_SENSOR,
 					"Error disabling VREG GPIO");
 			break;
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+		case SENSOR_EXT_L1:
+		case SENSOR_EXT_L2:
+		case SENSOR_EXT_L3:
+		case SENSOR_EXT_L4:
+		case SENSOR_EXT_L5:
+		case SENSOR_EXT_L6:
+		case SENSOR_EXT_L7:
+			mutex_lock(&cam_ldo_mutex);
+			if((pd->seq_type-SENSOR_EXT_L1) >= 0 && (pd->seq_type-SENSOR_EXT_L1) <= 6)
+			{
+				if (true == wl2868c_check_ldo_status())
+				{
+					CAM_INFO(CAM_SENSOR, "wl2868c disable seq type %d", pd->seq_type);
+					wl2868c_ldo_disable(pd->seq_type - SENSOR_EXT_L1, 0);
+				}
+				else
+				{
+					if(user_cnt[pd->seq_type-SENSOR_EXT_L1] > 0)
+					{
+						user_cnt[pd->seq_type-SENSOR_EXT_L1]--;
+					}
+					if(user_cnt[pd->seq_type-SENSOR_EXT_L1] == 0)
+					{
+						fan53870_cam_ldo_disable(pd->seq_type-SENSOR_CUSTOM_GPIO2);
+						CAM_INFO(CAM_SENSOR, "fan53870 seq type %d,user_cnt=%d",
+								pd->seq_type,user_cnt[pd->seq_type-SENSOR_EXT_L1]);
+					}
+				}
+			}
+			else
+			{
+				CAM_ERR(CAM_SENSOR, "error cnt overflow seq type %d",pd->seq_type);
+			}
+			mutex_unlock(&cam_ldo_mutex);
+			break;
+#else
+		case SENSOR_WL2866D_DVDD1:
+		case SENSOR_WL2866D_DVDD2:
+		case SENSOR_WL2866D_AVDD1:
+		case SENSOR_WL2866D_AVDD2:
+			ret = cam_sensor_wl2866d_ctrl(pd->seq_type,
+				pd->config_val, pd->delay);
+			if (ret < 0)
+				CAM_ERR(CAM_SENSOR,
+					"wl2866d power down seq %d failed rc=%d",
+					pd->seq_type, ret);
+			break;
+#endif
+
 		default:
 			CAM_ERR(CAM_SENSOR, "error power seq type %d",
 				pd->seq_type);
@@ -2387,12 +2631,21 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 	if (soc_info->use_shared_clk)
 		cam_res_mgr_shared_clk_config(false);
 
+	#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	ctrl->cam_pinctrl_status = 0;
+
+	cam_sensor_util_request_gpio_table(soc_info, 0);
+
+	cam_res_mgr_shared_pinctrl_select_state(false);
+	cam_res_mgr_shared_pinctrl_put();
+	#else
 	cam_res_mgr_shared_pinctrl_select_state(false);
 	cam_res_mgr_shared_pinctrl_put();
 
 	ctrl->cam_pinctrl_status = 0;
 
 	cam_sensor_util_request_gpio_table(soc_info, 0);
+	#endif
 
 	return 0;
 }

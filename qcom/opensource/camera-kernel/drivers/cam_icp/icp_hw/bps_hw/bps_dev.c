@@ -128,8 +128,7 @@ int cam_bps_probe(struct platform_device *pdev)
 	}
 	core_info = (struct cam_bps_device_core_info *)bps_dev->core_info;
 
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev) {
 		CAM_ERR(CAM_ICP, "No bps hardware info");
 		kfree(bps_dev->core_info);

@@ -2613,6 +2613,156 @@ void dp_rx_reset_roaming_peer(struct dp_soc *soc, uint8_t vdev_id,
  * Return: QDF_STATUS code
  */
 
+/* Device compatibility. */
+#include <linux/bottom_half.h>
+#include <linux/spinlock.h>
+
+#define K618_EARLY_KEEP 8
+#define K618_ALL_VDEVS  0xff
+
+struct k618_early_map {
+	struct dp_soc *soc;
+	uint32_t seq;
+	uint16_t peer_id;
+	uint16_t hw_peer_id;
+	uint16_t ast_hash;
+	uint8_t vdev_id;
+	uint8_t mac[QDF_MAC_ADDR_SIZE];
+};
+
+static struct k618_early_map k618_early_maps[K618_EARLY_KEEP];
+static uint32_t k618_early_seq;
+static DEFINE_SPINLOCK(k618_early_map_lock);
+
+/* the entry for this id or this peer, else a free one, else the oldest (*evicted set) */
+static struct k618_early_map *k618_early_slot(struct dp_soc *soc,
+											  uint16_t peer_id,
+											  uint8_t vdev_id, uint8_t *mac,
+											  bool *evicted)
+{
+	struct k618_early_map *e, *free = NULL, *oldest = NULL;
+	int i;
+
+	for (i = 0; i < K618_EARLY_KEEP; i++) {
+		e = &k618_early_maps[i];
+		if (!e->soc) {
+			if (!free)
+				free = e;
+			continue;
+		}
+		if (e->soc == soc &&
+			(e->peer_id == peer_id ||
+			 (e->vdev_id == vdev_id &&
+			  !qdf_mem_cmp(e->mac, mac, QDF_MAC_ADDR_SIZE))))
+			return e;
+		if (!oldest || (int32_t)(e->seq - oldest->seq) < 0)
+			oldest = e;
+	}
+	if (free)
+		return free;
+	*evicted = true;
+	return oldest;
+}
+
+static void dp_k618_map_stash(struct dp_soc *soc, uint16_t peer_id,
+							  uint16_t hw_peer_id, uint8_t vdev_id,
+							  uint8_t *mac, uint16_t ast_hash)
+{
+	struct k618_early_map *slot;
+	bool evicted = false;
+
+	spin_lock_bh(&k618_early_map_lock);
+	slot = k618_early_slot(soc, peer_id, vdev_id, mac, &evicted);
+	slot->soc = soc;
+	slot->seq = ++k618_early_seq;
+	slot->peer_id = peer_id;
+	slot->hw_peer_id = hw_peer_id;
+	slot->ast_hash = ast_hash;
+	slot->vdev_id = vdev_id;
+	qdf_mem_copy(slot->mac, mac, QDF_MAC_ADDR_SIZE);
+	spin_unlock_bh(&k618_early_map_lock);
+
+	dp_err("k618: peer map of peer_id %u (" QDF_MAC_ADDR_FMT ", vdev %u) found no peer to take it, kept%s",
+		   peer_id, QDF_MAC_ADDR_REF(mac), vdev_id,
+		   evicted ? " (table full, the oldest dropped)" : "");
+}
+
+static void dp_k618_map_drop(struct dp_soc *soc, uint16_t peer_id)
+{
+	int i;
+
+	spin_lock_bh(&k618_early_map_lock);
+	for (i = 0; i < K618_EARLY_KEEP; i++)
+		if (k618_early_maps[i].soc == soc &&
+			k618_early_maps[i].peer_id == peer_id)
+			k618_early_maps[i].soc = NULL;
+	spin_unlock_bh(&k618_early_map_lock);
+	dp_k618_addba_flush(soc, peer_id, false);
+}
+
+/* the vdev (or, K618_ALL_VDEVS, the whole DP soc) goes away: its kept maps with it */
+void dp_k618_map_forget(struct dp_soc *soc, uint8_t vdev_id)
+{
+	int i, n = 0;
+
+	spin_lock_bh(&k618_early_map_lock);
+	for (i = 0; i < K618_EARLY_KEEP; i++) {
+		struct k618_early_map *e = &k618_early_maps[i];
+
+		if (e->soc == soc &&
+			(vdev_id == K618_ALL_VDEVS || e->vdev_id == vdev_id)) {
+			e->soc = NULL;
+			n++;
+		}
+	}
+	spin_unlock_bh(&k618_early_map_lock);
+	if (vdev_id == K618_ALL_VDEVS)
+		dp_k618_addba_flush(soc, HTT_INVALID_PEER, false);
+	if (n)
+		dp_err("k618: %d kept peer map(s) dropped with vdev %u", n, vdev_id);
+}
+
+void dp_k618_map_replay(struct dp_soc *soc, uint8_t vdev_id, uint8_t *peer_mac)
+{
+	struct k618_early_map m = { 0 };
+	bool have = false, busy;
+	int i;
+
+	spin_lock_bh(&k618_early_map_lock);
+	for (i = 0; i < K618_EARLY_KEEP; i++) {
+		struct k618_early_map *e = &k618_early_maps[i];
+
+		if (e->soc == soc && e->vdev_id == vdev_id &&
+			!qdf_mem_cmp(e->mac, peer_mac, QDF_MAC_ADDR_SIZE)) {
+			m = *e;
+			e->soc = NULL;
+			have = true;
+			break;
+		}
+	}
+	spin_unlock_bh(&k618_early_map_lock);
+	if (!have)
+		return;
+
+	qdf_spin_lock_bh(&soc->peer_map_lock);
+	busy = m.peer_id >= soc->max_peer_id ||
+		   soc->peer_id_to_obj_map[m.peer_id];
+	qdf_spin_unlock_bh(&soc->peer_map_lock);
+	if (busy) {
+		dp_err("k618: peer_id %u (" QDF_MAC_ADDR_FMT ") is taken, early map not replayed",
+			   m.peer_id, QDF_MAC_ADDR_REF(peer_mac));
+		return;
+	}
+
+	dp_err("k618: replaying the early peer map: peer_id %u (" QDF_MAC_ADDR_FMT ", vdev %u)",
+		   m.peer_id, QDF_MAC_ADDR_REF(peer_mac), vdev_id);
+	local_bh_disable();
+	dp_rx_peer_map_handler(soc, m.peer_id, m.hw_peer_id, m.vdev_id,
+						   m.mac, m.ast_hash, 0);
+	local_bh_enable();
+	dp_k618_addba_flush(soc, m.peer_id, true);
+}
+
 QDF_STATUS
 dp_rx_peer_map_handler(struct dp_soc *soc, uint16_t peer_id,
 		       uint16_t hw_peer_id, uint8_t vdev_id,
@@ -2632,6 +2782,9 @@ dp_rx_peer_map_handler(struct dp_soc *soc, uint16_t peer_id,
 	 * obj map
 	 */
 	if (is_wds) {
+		dp_err("k618: peer map peer_id %u hw %u vdev %u " QDF_MAC_ADDR_FMT ": as a WDS entry",
+			   peer_id, hw_peer_id, vdev_id,
+			   QDF_MAC_ADDR_REF(peer_mac_addr));
 		if (!soc->ast_offload_support) {
 			peer = dp_peer_get_ref_by_id(soc, peer_id,
 						     DP_MOD_ID_HTT);

@@ -142,7 +142,20 @@ enum msm_camera_power_seq_type {
 	SENSOR_STANDBY,
 	SENSOR_CUSTOM_GPIO1,
 	SENSOR_CUSTOM_GPIO2,
-	SENSOR_CUSTOM_GPIO3,
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	SENSOR_EXT_L1,
+	SENSOR_EXT_L2,
+	SENSOR_EXT_L3,
+	SENSOR_EXT_L4,
+	SENSOR_EXT_L5,
+	SENSOR_EXT_L6,
+	SENSOR_EXT_L7,
+#else
+	SENSOR_WL2866D_DVDD1,
+	SENSOR_WL2866D_DVDD2,
+	SENSOR_WL2866D_AVDD1,
+	SENSOR_WL2866D_AVDD2,
+#endif
 	SENSOR_SEQ_TYPE_MAX,
 };
 
@@ -154,7 +167,6 @@ enum cam_sensor_packet_opcodes {
 	CAM_SENSOR_PACKET_OPCODE_SENSOR_CONFIG,
 	CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMOFF,
 	CAM_SENSOR_PACKET_OPCODE_SENSOR_READ,
-	CAM_SENSOR_PACKET_OPCODE_SENSOR_FRAME_SKIP_UPDATE,
 	CAM_SENSOR_PACKET_OPCODE_SENSOR_NOP = 127
 };
 
@@ -260,6 +272,10 @@ struct msm_pinctrl_info {
 	struct pinctrl *pinctrl;
 	struct pinctrl_state *gpio_state_active;
 	struct pinctrl_state *gpio_state_suspend;
+#ifdef CONFIG_CAMERA_FLASH_PWM
+	struct pinctrl_state *pwm_state_active;
+	struct pinctrl_state *pwm_state_suspend;
+#endif
 	bool use_pinctrl;
 };
 
@@ -307,7 +323,6 @@ struct i2c_data_settings {
 	struct i2c_settings_array streamoff_settings;
 	struct i2c_settings_array read_settings;
 	struct i2c_settings_array *per_frame;
-	struct i2c_settings_array *frame_skip;
 };
 
 struct cam_sensor_power_ctrl_t {
@@ -326,6 +341,9 @@ struct cam_camera_slave_info {
 	uint16_t sensor_id_reg_addr;
 	uint16_t sensor_id;
 	uint16_t sensor_id_mask;
+	#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	uint16_t flash_id;
+	#endif
 };
 
 struct msm_sensor_init_params {

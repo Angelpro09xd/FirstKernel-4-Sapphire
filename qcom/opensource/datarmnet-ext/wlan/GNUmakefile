@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0
+# LineageOS inline kernel build (TARGET_KERNEL_EXT_MODULES), see build/module.mk
+SAPPHIRE_MOD := rmnet_wlan
+include $(dir $(lastword $(MAKEFILE_LIST)))../../../../build/module.mk

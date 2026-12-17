@@ -544,7 +544,7 @@ static int cc_ipc_create_char_device(struct cc_ipc_priv *ipriv)
 		goto done;
 	}
 
-	cdev->cls = class_create(THIS_MODULE, cdev_name);
+	cdev->cls = class_create(cdev_name);
 	if (IS_ERR(cdev->cls)) {
 		ret = PTR_ERR(cdev->cls);
 		dev_err(dev, "%s: Failed to create class, dev %s, ch %s, err %d\n",
@@ -690,7 +690,7 @@ static int cc_ipc_plat_init(struct cc_ipc_plat_private *iplat_priv)
 			goto err_of_node;
 		}
 		dev_dbg(dev, "%s: itr=%d, ch %s\n", __func__, itr, of_data);
-		strlcpy(ipriv->ch_name, of_data, CC_IPC_NAME_MAX_LEN);
+		strscpy(ipriv->ch_name, of_data, CC_IPC_NAME_MAX_LEN);
 
 		ret = of_property_read_string(node, "cdev_name", &of_data);
 		if (ret) {
@@ -701,7 +701,7 @@ static int cc_ipc_plat_init(struct cc_ipc_plat_private *iplat_priv)
 		}
 		dev_dbg(dev, "%s: itr=%d, cdev_name %s\n", __func__, itr,
 			of_data);
-		strlcpy(ipriv->cdev_name, of_data, CC_IPC_NAME_MAX_LEN);
+		strscpy(ipriv->cdev_name, of_data, CC_IPC_NAME_MAX_LEN);
 
 		mutex_init(&ipriv->mlock);
 		spin_lock_init(&ipriv->slock_rsp);

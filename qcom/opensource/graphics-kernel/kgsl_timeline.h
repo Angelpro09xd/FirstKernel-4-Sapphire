@@ -112,4 +112,7 @@ static inline void kgsl_timeline_put(struct kgsl_timeline *timeline)
 struct dma_fence *kgsl_timelines_to_fence_array(struct kgsl_device *device,
 		u64 timelines, u32 count, u64 usize, bool any);
 
+/* k618: stands in for the &dma_fence_ops.timeline_value_str callback 6.18 removed */
+void kgsl_timeline_fence_value_str(struct dma_fence *fence, char *str, int size);
+
 #endif

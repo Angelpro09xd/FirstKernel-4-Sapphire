@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2015-2020, The Linux Foundation. All rights reserved.
- * Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include "dsi_phy_hw.h"
+#include <linux/of_device.h>
 
 #define DSIPHY_CMN_REVISION_ID0                   0x0000
 #define DSIPHY_CMN_REVISION_ID1                   0x0004
@@ -140,6 +141,14 @@
 
 #define DSIPHY_PLL_RESETSM_CNTRL5               0x043c
 
+#define DSI_0_PHY_DSIPHY_CKLN_TEST_STR            0x0314
+#define DSI_0_PHY_DSIPHY_DLN0_TEST_STR            0x0114
+#define DSI_0_PHY_DSIPHY_DLN1_TEST_STR            0x0194
+#define DSI_0_PHY_DSIPHY_DLN2_TEST_STR            0x0214
+#define DSI_0_PHY_DSIPHY_DLN3_TEST_STR            0x0294
+
+extern int get_enable_dphy_init_voltage(void);
+
 /**
  * regulator_enable() - enable regulators for DSI PHY
  * @phy:      Pointer to DSI PHY hardware object.
@@ -231,6 +240,14 @@ void dsi_phy_hw_v2_0_enable(struct dsi_phy_hw *phy,
 		data |= BIT(1);
 		DSI_W32(phy, DSIPHY_CMN_CLK_CFG1, data);
 
+	}
+
+	if(get_enable_dphy_init_voltage()){
+		DSI_W32(phy, DSI_0_PHY_DSIPHY_CKLN_TEST_STR, 0x55);
+		DSI_W32(phy, DSI_0_PHY_DSIPHY_DLN0_TEST_STR, 0x66);
+		DSI_W32(phy, DSI_0_PHY_DSIPHY_DLN1_TEST_STR, 0x66);
+		DSI_W32(phy, DSI_0_PHY_DSIPHY_DLN2_TEST_STR, 0x66);
+		DSI_W32(phy, DSI_0_PHY_DSIPHY_DLN3_TEST_STR, 0x66);
 	}
 
 	/* make sure all values are written to hardware before enabling phy */
@@ -380,7 +397,7 @@ void dsi_phy_hw_v2_0_clamp_ctrl(struct dsi_phy_hw *phy, bool enable)
 }
 
 void dsi_phy_hw_v2_0_dyn_refresh_config(struct dsi_phy_hw *phy,
-		struct dsi_phy_cfg *cfg, bool is_master, bool is_cphy)
+		struct dsi_phy_cfg *cfg, bool is_master)
 {
 	u32 glbl_tst_cntrl;
 

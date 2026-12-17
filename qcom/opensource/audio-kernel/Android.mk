@@ -14,13 +14,8 @@ ifeq ($(call is-board-platform, bengal),true)
 AUDIO_SELECT  := CONFIG_SND_SOC_BENGAL=m
 endif
 
-ifeq ($(call is-board-platform, monaco),true)
+ifeq ($(call is-board-platform-in-list, monaco),true)
 AUDIO_SELECT  := CONFIG_SND_SOC_MONACO=m
-endif
-
-#lct audio add for factory
-ifeq (true, $(strip $(call is-factory-build)))
-AUDIO_SELECT  += CONFIG_KERNEL_CUSTOM_FACTORY=y
 endif
 
 ifeq ($(ENABLE_AUDIO_LEGACY_TECHPACK),true)
@@ -41,6 +36,9 @@ ifneq ($(findstring opensource,$(LOCAL_PATH)),)
 	AUDIO_BLD_DIR := $(abspath .)/$(BOARD_OPENSOURCE_DIR)/audio-kernel
 endif # opensource
 
+ifeq ($(TARGET_KERNEL_SUPPORTS_BAZEL),true)
+include $(AUDIO_BLD_DIR)/EnableBazel.mk
+endif
 DLKM_DIR := $(TOP)/$(BOARD_COMMON_DIR)/dlkm
 
 
@@ -145,6 +143,7 @@ LOCAL_MODULE_PATH         := $(KERNEL_MODULES_OUT)
 include $(DLKM_DIR)/Build_external_kernelmodule.mk
 ########################### CC_IPC ################################
 ifeq ($(call is-board-platform-in-list, monaco),true)
+ifeq ($(TARGET_SUPPORTS_WEAR_AON),true)
 include $(CLEAR_VARS)
 LOCAL_SRC_FILES           := $(AUDIO_SRC_FILES)
 LOCAL_MODULE              := audio_cc_ipc_dlkm.ko
@@ -153,6 +152,7 @@ LOCAL_MODULE_TAGS         := optional
 LOCAL_MODULE_DEBUG_ENABLE := true
 LOCAL_MODULE_PATH         := $(KERNEL_MODULES_OUT)
 include $(DLKM_DIR)/Build_external_kernelmodule.mk
+endif
 endif
 
 ###########################################################
@@ -517,33 +517,6 @@ LOCAL_MODULE_TAGS         := optional
 LOCAL_MODULE_DEBUG_ENABLE := true
 LOCAL_MODULE_PATH         := $(KERNEL_MODULES_OUT)
 include $(DLKM_DIR)/Build_external_kernelmodule.mk
-########################### sipa CODEC  ################################
-include $(CLEAR_VARS)
-LOCAL_SRC_FILES           := $(AUDIO_SRC_FILES)
-LOCAL_MODULE              := sipa_dlkm.ko
-LOCAL_MODULE_KBUILD_NAME  := asoc/codecs/sipa/sipa_dlkm.ko
-LOCAL_MODULE_TAGS         := optional
-LOCAL_MODULE_DEBUG_ENABLE := true
-LOCAL_MODULE_PATH         := $(KERNEL_MODULES_OUT)
-include $(DLKM_DIR)/Build_external_kernelmodule.mk
-########################### FS1815 ################################
-include $(CLEAR_VARS)
-LOCAL_SRC_FILES           := $(AUDIO_SRC_FILES)
-LOCAL_MODULE              := fs1815_dlkm.ko
-LOCAL_MODULE_KBUILD_NAME  := asoc/codecs/fs1815/fs1815_dlkm.ko
-LOCAL_MODULE_TAGS         := optional
-LOCAL_MODULE_DEBUG_ENABLE := true
-LOCAL_MODULE_PATH         := $(KERNEL_MODULES_OUT)
-include $(DLKM_DIR)/Build_external_kernelmodule.mk
-###########################AW87XXX################################
-include $(CLEAR_VARS)
-LOCAL_SRC_FILES           := $(AUDIO_SRC_FILES)
-LOCAL_MODULE              := aw87xxx_dlkm.ko
-LOCAL_MODULE_KBUILD_NAME  := asoc/codecs/aw87xxx/aw87xxx_dlkm.ko
-LOCAL_MODULE_TAGS         := optional
-LOCAL_MODULE_DEBUG_ENABLE := true
-LOCAL_MODULE_PATH         := $(KERNEL_MODULES_OUT)
-include $(DLKM_DIR)/Build_external_kernelmodule.mk
 ########################### WCD937x CODEC  ################################
 include $(CLEAR_VARS)
 LOCAL_SRC_FILES           := $(AUDIO_SRC_FILES)
@@ -596,6 +569,7 @@ endif
 
 ########################### CC ################################
 ifeq ($(call is-board-platform-in-list, monaco),true)
+ifeq ($(TARGET_SUPPORTS_WEAR_AON),true)
 include $(CLEAR_VARS)
 LOCAL_SRC_FILES           := $(AUDIO_SRC_FILES)
 LOCAL_MODULE              := cc_dlkm.ko
@@ -605,8 +579,14 @@ LOCAL_MODULE_DEBUG_ENABLE := true
 LOCAL_MODULE_PATH         := $(KERNEL_MODULES_OUT)
 include $(DLKM_DIR)/Build_external_kernelmodule.mk
 endif
+endif
 
 ###########################################################
 endif # DLKM check
 endif # supported target check
 endif
+
+#ifdef OPLUS_ARCH_EXTENDS
+#Add for oplus audio extends driver
+-include $(LOCAL_PATH)/oplus/build.mk
+#endif /* OPLUS_ARCH_EXTENDS */

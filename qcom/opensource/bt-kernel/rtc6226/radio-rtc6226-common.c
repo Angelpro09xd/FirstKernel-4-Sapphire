@@ -2073,7 +2073,7 @@ static int rtc6226_vidioc_g_audio(struct file *file, void *priv,
 {
 	/* driver constants */
 	audio->index = 0;
-	strlcpy(audio->name, "Radio", sizeof(audio->name));
+	strscpy(audio->name, "Radio", sizeof(audio->name));
 	audio->capability = V4L2_AUDCAP_STEREO;
 	audio->mode = 0;
 
@@ -2102,7 +2102,7 @@ static int rtc6226_vidioc_g_tuner(struct file *file, void *priv,
 		goto done;
 
 	/* driver constants */
-	strlcpy(tuner->name, "FM", sizeof(tuner->name));
+	strscpy(tuner->name, "FM", sizeof(tuner->name));
 	tuner->type = V4L2_TUNER_RADIO;
 	tuner->capability = V4L2_TUNER_CAP_LOW | V4L2_TUNER_CAP_STEREO |
 		V4L2_TUNER_CAP_RDS | V4L2_TUNER_CAP_RDS_BLOCK_IO;
@@ -2325,14 +2325,50 @@ static const struct v4l2_file_operations rtc6226_fops = {
 /*
  * rtc6226_ioctl_ops - video device ioctl operations
  */
+static int rtc6226_vidioc_g_ext_ctrls(struct file *file, void *fh,
+				      struct v4l2_ext_controls *c)
+{
+	int i, ret = 0;
+	for (i = 0; i < c->count; i++) {
+		struct v4l2_control ctrl;
+		ctrl.id = c->controls[i].id;
+		ctrl.value = c->controls[i].value;
+		ret = rtc6226_vidioc_g_ctrl(file, fh, &ctrl);
+		if (ret) {
+			c->error_idx = i;
+			return ret;
+		}
+		c->controls[i].value = ctrl.value;
+	}
+	return 0;
+}
+
+static int rtc6226_vidioc_s_ext_ctrls(struct file *file, void *fh,
+				      struct v4l2_ext_controls *c)
+{
+	int i, ret = 0;
+	for (i = 0; i < c->count; i++) {
+		struct v4l2_control ctrl;
+		ctrl.id = c->controls[i].id;
+		ctrl.value = c->controls[i].value;
+		ret = rtc6226_vidioc_s_ctrl(file, fh, &ctrl);
+		if (ret) {
+			c->error_idx = i;
+			return ret;
+		}
+		c->controls[i].value = ctrl.value;
+	}
+	return 0;
+}
+
 /* static */
 const struct v4l2_ioctl_ops rtc6226_ioctl_ops = {
 	.vidioc_querycap            =   rtc6226_vidioc_querycap,
 	.vidioc_g_audio             =   rtc6226_vidioc_g_audio,
 	.vidioc_g_tuner             =   rtc6226_vidioc_g_tuner,
 	.vidioc_s_tuner             =   rtc6226_vidioc_s_tuner,
-	.vidioc_g_ctrl              =   rtc6226_vidioc_g_ctrl,
-	.vidioc_s_ctrl              =   rtc6226_vidioc_s_ctrl,
+	.vidioc_g_ext_ctrls         =   rtc6226_vidioc_g_ext_ctrls,
+	.vidioc_s_ext_ctrls         =   rtc6226_vidioc_s_ext_ctrls,
 	.vidioc_g_frequency         =   rtc6226_vidioc_g_frequency,
 	.vidioc_s_frequency         =   rtc6226_vidioc_s_frequency,
 	.vidioc_s_hw_freq_seek      =   rtc6226_vidioc_s_hw_freq_seek,

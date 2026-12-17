@@ -1,5 +1,6 @@
 /* Copyright (c) 2011-2017, 2019-2021 The Linux Foundation. All rights reserved.
  * Copyright (c) 2018, Linaro Limited
+ * Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -26,6 +27,14 @@
 
 #include <soc/snd_event.h>
 #include <dsp/audio_notifier.h>
+
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+#include "feedback/oplus_audio_kernel_fb.h"
+#ifdef dev_err_ratelimited
+#undef dev_err_ratelimited
+#define dev_err_ratelimited dev_err_ratelimited_fb_delay
+#endif
+#endif /*CONFIG_OPLUS_FEATURE_MM_FEEDBACK*/
 
 #define APM_EVENT_MODULE_TO_CLIENT	0x03001000
 #define WAKELOCK_TIMEOUT 200
@@ -99,6 +108,11 @@ int gpr_send_pkt(struct gpr_device *adev, struct gpr_pkt *pkt)
 	uint32_t pkt_size;
 	int ret;
 
+	if (gpr_get_q6_state() == GPR_SUBSYS_DOWN) {
+		pr_err_ratelimited("%s: q6 state is down\n", __func__, adev);
+		return -EINVAL;
+	}
+
 	if(!adev)
 	{
 		pr_err_ratelimited("%s: enter pointer adev[%pK] \n", __func__, adev);
@@ -122,13 +136,23 @@ int gpr_send_pkt(struct gpr_device *adev, struct gpr_pkt *pkt)
 
 	if ((adev->domain_id == GPR_DOMAIN_ADSP) &&
 	    (gpr_get_q6_state() != GPR_SUBSYS_LOADED)) {
-		pr_err_ratelimited("%s: domain_id[%d], Still Dsp is not Up\n",
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+		dev_err_ratelimited_not_fb(gpr->dev,"%s: domain_id[%d], Still Dsp is not Up\n",
 			__func__, adev->domain_id);
+#else /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
+		dev_err_ratelimited(gpr->dev, "%s: domain_id[%d], Still Dsp is not Up\n",
+			__func__, adev->domain_id);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 		return -ENETRESET;
-		} else if ((adev->domain_id == GPR_DOMAIN_MODEM) &&
+	} else if ((adev->domain_id == GPR_DOMAIN_MODEM) &&
 		   (gpr_get_modem_state() == GPR_SUBSYS_DOWN)) {
-		pr_err_ratelimited("%s: domain_id[%d], Still Modem is not Up\n",
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+		dev_err_ratelimited_not_fb(gpr->dev, "%s: domain_id[%d], Still Modem is not Up\n",
 			__func__, adev->domain_id );
+#else /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
+		dev_err_ratelimited(gpr->dev, "%s: domain_id[%d], Still Modem is not Up\n",
+			__func__, adev->domain_id );
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
 		return -ENETRESET;
 	}
 
@@ -144,7 +168,6 @@ int gpr_send_pkt(struct gpr_device *adev, struct gpr_pkt *pkt)
 		adev->svc_id, __func__, pkt_size);
 	ret = rpmsg_trysend(gpr->ch, pkt, pkt_size);
 	spin_unlock_irqrestore(&adev->lock, flags);
-
 	return ret ? ret : pkt_size;
 }
 EXPORT_SYMBOL_GPL(gpr_send_pkt);
@@ -344,8 +367,13 @@ static int gpr_callback(struct rpmsg_device *rpdev, void *buf,
 	__func__ , hdr->dst_port, hdr_size, pkt_size);
 
 	if (hdr->opcode == APM_EVENT_MODULE_TO_CLIENT) {
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+		dev_err_not_fb(gpr->dev, "%s: Acquire wakelock in case of module event with timeout %d",
+			__func__, WAKELOCK_TIMEOUT);
+#else
 		dev_dbg(gpr->dev, "%s: Acquire wakelock in case of module event with timeout %d",
 			__func__, WAKELOCK_TIMEOUT);
+#endif
 #ifdef CONFIG_AUTO_AMS
 		pm_wakeup_ws_event(gpr->wsource, WAKELOCK_TIMEOUT, true);
 #else
@@ -386,7 +414,7 @@ static int gpr_callback(struct rpmsg_device *rpdev, void *buf,
 	return 0;
 }
 
-static int gpr_device_match(struct device *dev, struct device_driver *drv)
+static int gpr_device_match(struct device *dev, const struct device_driver *drv)
 {
 	struct gpr_device *adev = to_gpr_device(dev);
 	struct gpr_driver *adrv = to_gpr_driver(drv);
@@ -435,9 +463,9 @@ static void gpr_device_remove(struct device *dev)
 	return;
 }
 
-static int gpr_uevent(struct device *dev, struct kobj_uevent_env *env)
+static int gpr_uevent(const struct device *dev, struct kobj_uevent_env *env)
 {
-	struct gpr_device *adev = to_gpr_device(dev);
+	const struct gpr_device *adev = to_gpr_device(dev);
 	int ret;
 
 	ret = of_device_uevent_modalias(dev, env);

@@ -24,7 +24,9 @@
 
 #define SDE_FENCE_NAME_SIZE	24
 
+#ifndef OPLUS_FEATURE_DISPLAY
 #define MAX_SDE_HFENCE_OUT_SIGNAL_PING_PONG 2
+#endif /* OPLUS_FEATURE_DISPLAY */
 /**
  * struct sde_fence_context - release/retire fence context/timeline structure
  * @commit_count: Number of detected commits since bootup
@@ -61,6 +63,7 @@ enum sde_fence_event {
 	SDE_FENCE_SIGNAL_ERROR
 };
 
+#ifndef OPLUS_FEATURE_DISPLAY
 /**
  * struct sde_hw_fence_data - contains the information of each display-client of the hw-fences
  *                       to communicate with the fence controller.
@@ -86,6 +89,7 @@ struct sde_hw_fence_data {
 	u32 ipcc_out_client;
 	u32 ipcc_this_client;
 };
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 #if IS_ENABLED(CONFIG_SYNC_FILE)
 /**

@@ -15,7 +15,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/dma-buf.h>
-#include <linux/dma-buf-map.h>
+#include <linux/iosys-map.h>
 #include <linux/platform_device.h>
 #include <linux/of_device.h>
 #include <linux/export.h>
@@ -89,6 +89,37 @@ struct msm_audio_fd_data {
 	u64 ss_masks;
 	bool hyp_assign;
 };
+
+#include <linux/firmware/qcom/qcom_scm.h>
+
+#ifndef VMID_ADSP_Q6
+#define VMID_ADSP_Q6 0x6
+#endif
+#ifndef VMID_SSC_Q6
+#define VMID_SSC_Q6 0x5
+#endif
+
+static inline int k618_hyp_assign_phys(phys_addr_t addr, u64 size, u32 *source_vm_list,
+		int source_nelems, int *dest_vmids, int *dest_perms, int dest_nelems)
+{
+	struct qcom_scm_vmperm dst[8];
+	u64 src = 0;
+	int i;
+
+	if (dest_nelems > (int)ARRAY_SIZE(dst))
+		return -EINVAL;
+	for (i = 0; i < source_nelems; i++)
+		src |= BIT_ULL(source_vm_list[i]);
+	for (i = 0; i < dest_nelems; i++) {
+		dst[i].vmid = dest_vmids[i];
+		dst[i].perm = dest_perms[i];
+	}
+	return qcom_scm_assign_mem(addr, size, &src, dst, dest_nelems);
+}
+#ifndef hyp_assign_phys
+#define hyp_assign_phys(a, s, svl, sn, dv, dp, dn) \
+	k618_hyp_assign_phys((a), (s), (svl), (sn), (dv), (dp), (dn))
+#endif
 
 static enum vmid msm_audio_map_mdf_domain(int domain) {
 	switch (domain) {
@@ -333,7 +364,12 @@ static int msm_audio_ion_unmap_kernel(struct dma_buf *dma_buf, struct msm_audio_
 		dev_err(cb_dev,
 			"%s: cannot find allocation for dma_buf %pK",
 			__func__, dma_buf);
+#ifdef OPLUS_ARCH_EXTENDS
+/*update the logic to delete fd entry,Case 07582683 */
+		rc = -ENOENT;
+#else/* OPLUS_ARCH_EXTENDS */
 		rc = -EINVAL;
+#endif/* OPLUS_ARCH_EXTENDS */
 		goto err;
 	}
 
@@ -416,23 +452,44 @@ void msm_audio_update_fd_list(struct msm_audio_fd_data *msm_audio_fd_data)
 	mutex_unlock(&(msm_audio_ion_fd_list.list_mutex));
 }
 
+#ifdef OPLUS_ARCH_EXTENDS
+/*update the logic to delete fd entry,Case 07582683 */
+void msm_audio_delete_fd_entry(void *handle, int handle_fd)
+#else /* OPLUS_ARCH_EXTENDS */
 void msm_audio_delete_fd_entry(void *handle)
+#endif
 {
 	struct msm_audio_fd_data *msm_audio_fd_data = NULL;
 	struct list_head *ptr, *next;
 
+#ifdef OPLUS_ARCH_EXTENDS
+/*update the logic to delete fd entry,Case 07582683 */
+	if (!handle || !handle_fd) {
+		pr_err("%s Invalid handle or fd\n", __func__);
+		return;
+	}
+#else /* OPLUS_ARCH_EXTENDS */
 	if (!handle) {
 		pr_err("%s Invalid handle\n", __func__);
 		return;
 	}
+#endif /* OPLUS_ARCH_EXTENDS */
 
 	list_for_each_safe(ptr, next,
 			&msm_audio_ion_fd_list.fd_list) {
 		msm_audio_fd_data = list_entry(ptr, struct msm_audio_fd_data,
 					list);
+#ifdef OPLUS_ARCH_EXTENDS
+/*update the logic to delete fd entry,Case 07582683 */
+		if (msm_audio_fd_data->handle == handle
+				&& msm_audio_fd_data->fd == handle_fd) {
+			pr_debug("%s deleting handle %pK with fd = %d entry from list\n",
+				__func__, handle, handle_fd);
+#else /* OPLUS_ARCH_EXTENDS */
 		if (msm_audio_fd_data->handle == handle) {
 			pr_debug("%s deleting handle %pK entry from list\n",
 				__func__, handle);
+#endif /* OPLUS_ARCH_EXTENDS */
 			list_del(&(msm_audio_fd_data->list));
 			kfree(msm_audio_fd_data);
 			break;
@@ -906,9 +963,21 @@ static long msm_audio_ion_ioctl(struct file *file, unsigned int ioctl_num,
 		ret = msm_audio_ion_free(mem_handle, ion_data);
 		if (ret < 0) {
 			pr_err("%s Ion free failed %d\n", __func__, ret);
+#ifdef OPLUS_ARCH_EXTENDS
+/*update the logic to delete fd entry,Case 07582683 */
+			if (ret == -ENOENT) {
+				msm_audio_delete_fd_entry(mem_handle, (int)ioctl_param);
+				return 0;
+			}
+#endif /*OPLUS_ARCH_EXTENDS*/
 			return ret;
 		}
+#ifdef OPLUS_ARCH_EXTENDS
+/*update the logic to delete fd entry,Case 07582683 */
+		msm_audio_delete_fd_entry(mem_handle, (int)ioctl_param);
+#else /* OPLUS_ARCH_EXTENDS */
 		msm_audio_delete_fd_entry(mem_handle);
+#endif /* OPLUS_ARCH_EXTENDS */
 		mutex_unlock(&(msm_audio_ion_fd_list.list_mutex));
 		break;
 	case IOCTL_MAP_HYP_ASSIGN:
@@ -1072,8 +1141,7 @@ static int msm_audio_ion_reg_chrdev(struct msm_audio_ion_private *ion_data)
 		return ret;
 	}
 	pr_debug("%s major number %d", __func__, MAJOR(ion_data->ion_major));
-	ion_data->ion_class = class_create(THIS_MODULE,
-					ion_data->driver_name);
+	ion_data->ion_class = class_create(ion_data->driver_name);
 	if (IS_ERR(ion_data->ion_class)) {
 		ret = PTR_ERR(ion_data->ion_class);
 		pr_err("%s class create failed. ret : %d", __func__, ret);
@@ -1241,7 +1309,7 @@ static int msm_audio_ion_probe(struct platform_device *pdev)
 	return rc;
 }
 
-static int msm_audio_ion_remove(struct platform_device *pdev)
+static void msm_audio_ion_remove(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	const char *mdm_audio_ion_scm = "qcom,scm-mp-enabled";
@@ -1267,7 +1335,6 @@ static int msm_audio_ion_remove(struct platform_device *pdev)
 	ion_data->smmu_enabled = 0;
 	ion_data->device_status = 0;
 	msm_audio_ion_unreg_chrdev(ion_data);
-	return 0;
 }
 
 static struct platform_driver msm_audio_ion_driver = {
@@ -1296,3 +1363,4 @@ module_init(msm_audio_ion_init);
 module_exit(msm_audio_ion_exit);
 MODULE_DESCRIPTION("MSM Audio ION module");
 MODULE_LICENSE("GPL v2");
+MODULE_IMPORT_NS("DMA_BUF");

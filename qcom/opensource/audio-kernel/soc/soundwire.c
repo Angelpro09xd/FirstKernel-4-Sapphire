@@ -117,7 +117,7 @@ struct swr_device *swr_new_device(struct swr_master *master,
 	}
 	swr->master = master;
 	swr->addr = info->addr;
-	strlcpy(swr->name, info->name, sizeof(swr->name));
+	strscpy(swr->name, info->name, sizeof(swr->name));
 	swr->dev.type = &swr_dev_type;
 	swr->dev.parent = &master->dev;
 	swr->dev.bus = &soundwire_type;
@@ -166,11 +166,19 @@ int of_register_swr_devices(struct swr_master *master)
 
 	for_each_available_child_of_node(master->dev.of_node, node) {
 		struct swr_boardinfo info = {};
+		const char *compat = NULL;
+		const char *p;
 		u64 addr;
 
 		dev_dbg(&master->dev, "of_swr:register %s\n", node->full_name);
 
-		if (of_modalias_node(node, info.name, sizeof(info.name)) < 0) {
+		/* Match legacy of_modalias_node(): strip vendor prefix after ',' */
+		if (!of_property_read_string(node, "compatible", &compat) &&
+		    compat && compat[0]) {
+			p = strchr(compat, ',');
+			strscpy(info.name, p ? p + 1 : compat,
+				sizeof(info.name));
+		} else if (of_modalias(node, info.name, sizeof(info.name)) < 0) {
 			dev_err_ratelimited(&master->dev, "of_swr:modalias failure %s\n",
 				node->full_name);
 			continue;
@@ -970,11 +978,7 @@ int swr_register_master(struct swr_master *master)
 		return id;
 
 	master->bus_num = id;
-	/* Can't register until driver model init */
-	if (WARN_ON(!soundwire_type.p)) {
-		status = -EAGAIN;
-		goto done;
-	}
+	/* k618: bus_type.p is internal in 6.18 */
 
 	dev_set_name(&master->dev, "swr%u", master->bus_num);
 	master->dev.bus = &soundwire_type;
@@ -1014,10 +1018,10 @@ static const struct swr_device_id *swr_match(const struct swr_device_id *id,
 	return NULL;
 }
 
-static int swr_device_match(struct device *dev, struct device_driver *driver)
+static int swr_device_match(struct device *dev, const struct device_driver *driver)
 {
 	struct swr_device *swr_dev;
-	struct swr_driver *drv = to_swr_driver(driver);
+	struct swr_driver *drv = to_swr_driver((struct device_driver *)driver);
 
 	if (!drv)
 		return -EINVAL;
@@ -1029,6 +1033,9 @@ static int swr_device_match(struct device *dev, struct device_driver *driver)
 	} else {
 		return 0;
 	}
+
+	if (of_driver_match_device(dev, driver))
+		return 1;
 
 	if (drv->id_table)
 		return swr_match(drv->id_table, swr_dev) != NULL;

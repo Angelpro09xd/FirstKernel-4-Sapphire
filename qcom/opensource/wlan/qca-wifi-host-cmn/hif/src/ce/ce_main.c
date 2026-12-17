@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2013-2021 The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for
  * any purpose with or without fee is hereby granted, provided that the
@@ -1456,17 +1456,22 @@ static bool ce_mark_datapath(struct CE_state *ce_state)
  * @ring: ring state being examined
  * @type: "src_ring" or "dest_ring" string for identifying the ring
  *
- * Warns on non-zero index values.
- * Causes a kernel panic if the ring is not empty durring initialization.
+ * Warns on non-zero index values and returns -EIO if write_index != sw_index
+ * (for example during an overlapping FW crash/reset in SSR reinit) so ce_init()
+ * can fail and clean up cleanly without panicking the kernel.
  */
-static void ce_ring_test_initial_indexes(int ce_id, struct CE_ring_state *ring,
-					 char *type)
+static int ce_ring_test_initial_indexes(int ce_id, struct CE_ring_state *ring,
+					char *type)
 {
 	if (ring->write_index != 0 || ring->sw_index != 0)
 		hif_err("ce %d, %s, initial sw_index = %d, initial write_index =%d",
 			  ce_id, type, ring->sw_index, ring->write_index);
-	if (ring->write_index != ring->sw_index)
-		QDF_BUG(0);
+	if (ring->write_index != ring->sw_index) {
+		hif_err("ce %d, %s, index mismatch during init; aborting ce_init",
+			ce_id, type);
+		return -EIO;
+	}
+	return 0;
 }
 
 #ifdef IPA_OFFLOAD
@@ -2256,8 +2261,9 @@ struct CE_handle *ce_init(struct hif_softc *scn,
 			if (status < 0)
 				goto error_target_access;
 
-			ce_ring_test_initial_indexes(CE_id, src_ring,
-						     "src_ring");
+			if (ce_ring_test_initial_indexes(CE_id, src_ring,
+							 "src_ring"))
+				goto error_target_access;
 		}
 	}
 
@@ -2288,8 +2294,9 @@ struct CE_handle *ce_init(struct hif_softc *scn,
 			if (status < 0)
 				goto error_target_access;
 
-			ce_ring_test_initial_indexes(CE_id, dest_ring,
-						     "dest_ring");
+			if (ce_ring_test_initial_indexes(CE_id, dest_ring,
+							 "dest_ring"))
+				goto error_target_access;
 
 			/* For srng based target, init status ring here */
 			if (ce_srng_based(CE_state->scn)) {
@@ -3643,6 +3650,7 @@ static inline void hif_config_rri_on_ddr(struct hif_softc *scn)
 	unsigned int i;
 	uint32_t high_paddr, low_paddr;
 	struct HIF_CE_state *hif_state = HIF_GET_CE_STATE(scn);
+	struct CE_attr *attr;
 	struct CE_pipe_config *ce_config;
 
 	if (hif_alloc_rri_on_ddr(scn) != QDF_STATUS_SUCCESS)
@@ -3657,7 +3665,11 @@ static inline void hif_config_rri_on_ddr(struct hif_softc *scn)
 	WRITE_CE_DDR_ADDRESS_FOR_RRI_HIGH(scn, high_paddr);
 
 	for (i = 0; i < CE_COUNT; i++) {
+		attr = &hif_state->host_ce_config[i];
 		ce_config = &hif_state->target_ce_config[i];
+
+		if (!attr->src_nentries && !attr->dest_nentries)
+			continue;
 		/*
 		 * For DST channel program both IDX_UPD_EN and
 		 * DMAX length(behalf of F.W) at once to avoid

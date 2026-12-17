@@ -25,6 +25,9 @@ struct camera_io_master {
 	struct i2c_client *client;
 	struct cam_sensor_cci_client *cci_client;
 	struct cam_sensor_spi_client *spi_client;
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+	int use_i2c_smbus;
+#endif
 };
 
 /**

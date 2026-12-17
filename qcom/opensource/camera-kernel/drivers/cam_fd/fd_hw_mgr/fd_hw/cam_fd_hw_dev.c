@@ -86,8 +86,7 @@ static int cam_fd_hw_dev_probe(struct platform_device *pdev)
 	fd_hw_intf->hw_ops.process_cmd = cam_fd_hw_process_cmd;
 	fd_hw_intf->hw_type = CAM_HW_FD;
 
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev || !match_dev->data) {
 		CAM_ERR(CAM_FD, "No Of_match data, %pK", match_dev);
 		rc = -EINVAL;

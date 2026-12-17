@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/types.h>
@@ -17,6 +17,7 @@
 #include "msm_vidc_debug.h"
 #include "msm_vidc_control.h"
 #include "msm_vidc_power.h"
+#include "msm_vidc_fence.h"
 #include "msm_vidc_memory.h"
 #include "venus_hfi_response.h"
 #include "msm_vidc.h"
@@ -112,16 +113,16 @@ int msm_vidc_querycap(void *instance, struct v4l2_capability *cap)
 		return -EINVAL;
 	}
 
-	strlcpy(cap->driver, MSM_VIDC_DRV_NAME, sizeof(cap->driver));
-	strlcpy(cap->bus_info, MSM_VIDC_BUS_NAME, sizeof(cap->bus_info));
+	strscpy(cap->driver, MSM_VIDC_DRV_NAME, sizeof(cap->driver));
+	strscpy(cap->bus_info, MSM_VIDC_BUS_NAME, sizeof(cap->bus_info));
 	cap->version = MSM_VIDC_VERSION;
 
 	memset(cap->reserved, 0, sizeof(cap->reserved));
 
 	if (inst->domain == MSM_VIDC_DECODER)
-		strlcpy(cap->card, "msm_vidc_decoder", sizeof(cap->card));
+		strscpy(cap->card, "msm_vidc_decoder", sizeof(cap->card));
 	else if (inst->domain == MSM_VIDC_ENCODER)
-		strlcpy(cap->card, "msm_vidc_encoder", sizeof(cap->card));
+		strscpy(cap->card, "msm_vidc_encoder", sizeof(cap->card));
 	else
 		return -EINVAL;
 
@@ -442,7 +443,7 @@ int msm_vidc_reqbufs(void *instance, struct v4l2_requestbuffers *b)
 	}
 
 	port = v4l2_type_to_driver_port(inst, b->type, __func__);
-	if (port < 0) {
+	if ((unsigned int)port >= MAX_PORT) {
 		rc = -EINVAL;
 		goto exit;
 	}
@@ -551,7 +552,7 @@ int msm_vidc_streamon(void *instance, enum v4l2_buf_type type)
 		goto exit;
 
 	port = v4l2_type_to_driver_port(inst, type, __func__);
-	if (port < 0) {
+	if ((unsigned int)port >= MAX_PORT) {
 		rc = -EINVAL;
 		goto exit;
 	}
@@ -596,7 +597,7 @@ int msm_vidc_streamoff(void *instance, enum v4l2_buf_type type)
 		goto exit;
 
 	port = v4l2_type_to_driver_port(inst, type, __func__);
-	if (port < 0) {
+	if ((unsigned int)port >= MAX_PORT) {
 		rc = -EINVAL;
 		goto exit;
 	}
@@ -893,6 +894,7 @@ void *msm_vidc_open(void *vidc_core, u32 session_type)
 	INIT_LIST_HEAD(&inst->firmware.list);
 	INIT_LIST_HEAD(&inst->enc_input_crs);
 	INIT_LIST_HEAD(&inst->dmabuf_tracker);
+	INIT_LIST_HEAD(&inst->fence_list);
 	for (i = 0; i < MAX_SIGNAL; i++)
 		init_completion(&inst->completions[i]);
 
@@ -923,6 +925,10 @@ void *msm_vidc_open(void *vidc_core, u32 session_type)
 		goto error;
 
 	rc = msm_vidc_event_queue_init(inst);
+	if (rc)
+		goto error;
+
+	rc = msm_vidc_fence_init(inst);
 	if (rc)
 		goto error;
 

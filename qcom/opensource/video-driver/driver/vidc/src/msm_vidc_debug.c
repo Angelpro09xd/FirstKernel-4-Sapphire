@@ -339,7 +339,7 @@ static const struct file_operations stability_fops = {
 	.write = trigger_stability_write,
 };
 
-struct dentry* msm_vidc_debugfs_init_drv()
+struct dentry* msm_vidc_debugfs_init_drv(void)
 {
 	struct dentry *dir = NULL;
 
@@ -488,9 +488,9 @@ static ssize_t inst_info_read(struct file *file, char __user *buf,
 			"type: %s\n", i == INPUT_PORT ?
 			"Output" : "Capture");
 		cur += write_str(cur, end - cur, "count: %u\n",
-				inst->vb2q[i].num_buffers);
+				vb2_get_num_buffers(&inst->vb2q[i]));
 
-		for (j = 0; j < f->fmt.pix_mp.num_planes; j++)
+		for (j = 0; j < min_t(u32, f->fmt.pix_mp.num_planes, VIDEO_MAX_PLANES); j++)
 			cur += write_str(cur, end - cur,
 				"size for plane %d: %u\n",
 				j, f->fmt.pix_mp.plane_fmt[j].sizeimage);

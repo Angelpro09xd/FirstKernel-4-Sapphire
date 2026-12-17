@@ -42,13 +42,26 @@
 #include "msm-audio-defs.h"
 #include "msm_common.h"
 #include "msm_bengal_dailink.h"
-#ifdef CONFIG_SND_SOC_SIPA
-#include "codecs/sipa/sipa_aux_dev_if.h"
-#endif /*CONFIG_SND_SOC_SIPA*/
 
-#ifdef CONFIG_SND_SOC_FS1815
-#include "codecs/fs1815/fsm_public.h"
-#endif /*CONFIG_SND_SOC_FS1815*/
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+#include "feedback/oplus_audio_kernel_fb.h"
+#ifdef dev_err
+#undef dev_err
+#define dev_err dev_err_fb_fatal_delay
+#endif
+#ifdef dev_err_ratelimited
+#undef dev_err_ratelimited
+#define dev_err_ratelimited dev_err_ratelimited_fb_delay
+#endif
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
+
+
+#ifdef CONFIG_SND_SOC_SIPA
+#include "../oplus/codecs/sipa/sipa_aux_dev_if.h"
+#endif
+#ifdef CONFIG_SND_SOC_OPLUS_PA_MANAGER
+#include "../oplus/qcom/oplus_speaker_manager/oplus_speaker_manager.h"
+#endif /*CONFIG_SND_SOC_OPLUS_PA_MANAGER*/
 #define DRV_NAME "bengal-asoc-snd"
 #define __CHIPSET__ "BENGAL "
 #define MSM_DAILINK_NAME(name) (__CHIPSET__#name)
@@ -56,7 +69,12 @@
 #define WCD9XXX_MBHC_DEF_RLOADS     5
 #define WCD9XXX_MBHC_DEF_BUTTONS    8
 #define DEV_NAME_STR_LEN            32
+#ifndef OPLUS_ARCH_EXTENDS
+/* Modify for headset detect */
 #define WCD_MBHC_HS_V_MAX           1600
+#else /* OPLUS_ARCH_EXTENDS */
+#define WCD_MBHC_HS_V_MAX           1700
+#endif /* OPLUS_ARCH_EXTENDS */
 
 #define WCN_CDC_SLIM_RX_CH_MAX 2
 #define WCN_CDC_SLIM_TX_CH_MAX 3
@@ -83,6 +101,10 @@ struct msm_asoc_mach_data {
 	struct device_node *hph_en0_gpio_p; /* used by pinctrl API */
 	struct device_node *fsa_handle;
 	u32 wsa_max_devs;
+#ifdef CONFIG_SND_SOC_OPLUS_PA_MANAGER
+	int pa_manager;
+	int rcv_as_l_spk;
+#endif /* CONFIG_SND_SOC_OPLUS_PA_MANAGER */
 };
 
 static bool va_disable;
@@ -104,30 +126,18 @@ static void *def_wcd_mbhc_cal(void);
 static struct wcd_mbhc_config wcd_mbhc_cfg = {
 	.read_fw_bin = false,
 	.calibration = NULL,
+	#ifdef OPLUS_ARCH_EXTENDS
+	.detect_extn_cable = false,
+	#else /* OPLUS_ARCH_EXTENDS */
 	.detect_extn_cable = true,
+	#endif /* OPLUS_ARCH_EXTENDS */
 	.mono_stero_detection = false,
 	.swap_gnd_mic = NULL,
 	.hs_ext_micbias = true,
 	.key_code[0] = KEY_MEDIA,
-/*import xiaomi headset patch begin */
-#if defined(CONFIG_XIAOMI_AUDIO_MBHC) && defined(CONFIG_KERNEL_CUSTOM_FACTORY)
-	.key_code[1] = KEY_VOLUMEUP,
-	.key_code[2] = KEY_VOLUMEDOWN,
-	.key_code[3] = 0,
-#elif defined(CONFIG_KERNEL_CUSTOM_FACTORY)
-	.key_code[1] = KEY_VOLUMEUP,
-	.key_code[2] = KEY_VOLUMEDOWN,
-	.key_code[3] = 0,
-#elif defined(CONFIG_XIAOMI_AUDIO_MBHC)
-	.key_code[1] = BTN_1,
-	.key_code[2] = BTN_2,
-	.key_code[3] = 0,
-#else
 	.key_code[1] = KEY_VOICECOMMAND,
 	.key_code[2] = KEY_VOLUMEUP,
 	.key_code[3] = KEY_VOLUMEDOWN,
-#endif
-/*import xiaomi headset patch end */
 	.key_code[4] = 0,
 	.key_code[5] = 0,
 	.key_code[6] = 0,
@@ -137,7 +147,11 @@ static struct wcd_mbhc_config wcd_mbhc_cfg = {
 	.mbhc_micbias = MIC_BIAS_2,
 	.anc_micbias = MIC_BIAS_2,
 	.enable_anc_mic_detect = false,
+	#ifndef OPLUS_ARCH_EXTENDS
 	.moisture_duty_cycle_en = true,
+	#else /*OPLUS_ARCH_EXTENDS*/
+	.moisture_duty_cycle_en = false,
+	#endif /*OPLUS_ARCH_EXTENDS*/
 };
 
 static bool msm_usbc_swap_gnd_mic(struct snd_soc_component *component,
@@ -286,7 +300,7 @@ static int msm_wcn_init(struct snd_soc_pcm_runtime *rtd)
 {
 	unsigned int rx_ch[WCN_CDC_SLIM_RX_CH_MAX] = {157, 158};
 	unsigned int tx_ch[WCN_CDC_SLIM_TX_CH_MAX]  = {159, 160, 161};
-	struct snd_soc_dai *codec_dai = asoc_rtd_to_codec(rtd, 0);
+	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
 	int ret = 0;
 
 	ret = snd_soc_dai_set_channel_map(codec_dai, ARRAY_SIZE(tx_ch),
@@ -332,21 +346,26 @@ static void *def_wcd_mbhc_cal(void)
 	btn_high = ((void *)&btn_cfg->_v_btn_low) +
 		(sizeof(btn_cfg->_v_btn_low[0]) * btn_cfg->num_btn);
 
+	#ifndef OPLUS_ARCH_EXTENDS
+	/* Modify for headset button threshold */
 	btn_high[0] = 75;
-/*import xiaomi headset patch begin */
-#if defined(CONFIG_XIAOMI_AUDIO_MBHC)
-	btn_high[1] = 225;
-	btn_high[2] = 450;
-#else
 	btn_high[1] = 150;
 	btn_high[2] = 237;
-#endif
-/*import xiaomi headset patch end */
 	btn_high[3] = 500;
 	btn_high[4] = 500;
 	btn_high[5] = 500;
 	btn_high[6] = 500;
 	btn_high[7] = 500;
+	#else /* OPLUS_ARCH_EXTENDS */
+	btn_high[0] = 130;		/* Hook ,0 ~ 160 Ohm*/
+	btn_high[1] = 131;
+	btn_high[2] = 253;		/* Volume + ,160 ~ 360 Ohm*/
+	btn_high[3] = 425;		/* Volume - ,360 ~ 680 Ohm*/
+	btn_high[4] = 426;
+	btn_high[5] = 426;
+	btn_high[6] = 426;
+	btn_high[7] = 426;
+	#endif /* OPLUS_ARCH_EXTENDS */
 
 	return wcd_mbhc_cal;
 }
@@ -982,17 +1001,6 @@ err:
 struct snd_soc_card snd_soc_card_stub_msm = {
 	.name		= "bengal-stub-snd-card",
 };
-#ifdef CONFIG_SND_SOC_AW87XXX
-extern int aw87xxx_add_codec_controls(void *codec);
-#endif /*CONFIG_SND_SOC_AWINIC_AW87XXX*/
-
-#if defined(CONFIG_SND_SOC_FS1815)
-extern int fsm_add_codec_controls(struct snd_soc_component *codec);
-#endif /*CONFIG_SND_SOC_FS1815*/
-
-#if defined(CONFIG_SND_SOC_LCT_AUDIO_INFO)
-extern int lct_audio_info_create_sysfs(void);
-#endif /*CONFIG_SND_SOC_FS1815*/
 
 static int msm_audrx_stub_init(struct snd_soc_pcm_runtime *rtd)
 {
@@ -1167,7 +1175,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 		card = &snd_soc_card_stub_msm;
 		len_1 = ARRAY_SIZE(msm_stub_be_dai_links);
 
-		memcpy(msm_stub_dai_links + len_1,
+		memcpy(msm_stub_dai_links,
 		       msm_stub_be_dai_links,
 		       sizeof(msm_stub_be_dai_links));
 
@@ -1182,6 +1190,78 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 
 	return card;
 }
+
+#ifdef OPLUS_ARCH_EXTENDS
+//add for sp tuning tools get pcmid and miid
+static uint32_t oplus_sp_miid;
+static int oplus_sp_miid_info(struct snd_kcontrol *kcontrol,
+			struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	uinfo->count = 1;
+	uinfo->value.integer.min = 0;
+	uinfo->value.integer.max = 0xffffffff; /* 16 bit value */
+	return 0;
+}
+
+static int oplus_sp_miid_get(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.integer.value[0] = oplus_sp_miid;
+	return 0;
+}
+
+static int oplus_sp_miid_put(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	oplus_sp_miid = (uint32_t)ucontrol->value.integer.value[0];
+	return 1;
+}
+
+static uint32_t oplus_sp_pcm_id;
+static int oplus_sp_pcm_id_info(struct snd_kcontrol *kcontrol,
+			struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+	uinfo->count = 1;
+	uinfo->value.integer.min = 0;
+	uinfo->value.integer.max = 0xffffffff; /* 16 bit value */
+	return 0;
+}
+
+static int oplus_sp_pcm_id_get(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.integer.value[0] = oplus_sp_pcm_id;
+	return 0;
+}
+
+static int oplus_sp_pcm_id_put(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	oplus_sp_pcm_id = (uint32_t)ucontrol->value.integer.value[0];
+	return 1;
+}
+
+static const struct snd_kcontrol_new oplus_sp_controls[] = {
+	//SP PCMID
+	{
+		.name = "SP PCMID",
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+		.info = oplus_sp_pcm_id_info,
+		.get = oplus_sp_pcm_id_get,
+		.put = oplus_sp_pcm_id_put,
+	},
+	//SP MIID
+	{
+		.name = "SP MIID",
+		.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
+		.info = oplus_sp_miid_info,
+		.get = oplus_sp_miid_get,
+		.put = oplus_sp_miid_put,
+	},
+};
+#endif /* OPLUS_ARCH_EXTENDS */
 
 static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 {
@@ -1209,19 +1289,6 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	snd_soc_dapm_new_controls(dapm, msm_int_dapm_widgets,
 		ARRAY_SIZE(msm_int_dapm_widgets));
 	pr_err("%s:: dapm new controls msm_int_dapm_widgets \n", __func__);
-
-#ifdef CONFIG_SND_SOC_AW87XXX
-	ret = aw87xxx_add_codec_controls(bolero_component);
-	if (ret < 0) {
-		pr_err("%s: aw87xxx_add_codec_controls failed, err %d\n",
-			__func__, ret);
-		return ret;
-	};
-#endif
-
-#if defined(CONFIG_SND_SOC_FS1815)
-	fsm_add_codec_controls(bolero_component);
-#endif
 
 	snd_soc_dapm_ignore_suspend(dapm, "Digital Mic0");
 	snd_soc_dapm_ignore_suspend(dapm, "Digital Mic1");
@@ -1262,7 +1329,28 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 
 	dapm = snd_soc_component_get_dapm(component);
 	card = component->card->snd_card;
+#ifdef CONFIG_SND_SOC_OPLUS_PA_MANAGER
+/* 2023/08/16  added for audio bring up*/
+	if (pdata->pa_manager == 1) {
+		ret = oplus_add_pa_manager_snd_controls(component);
+		if (ret < 0) {
+			pr_err("%s: add oplus pa mangerr snd controls failed: %d\n",
+				__func__, ret);
+			return ret;
+		}
 
+		ret = oplus_add_analog_pa_manager_dapm(dapm);
+		if (ret < 0) {
+			pr_err("%s: add oplus pa manager dapm failed: %d\n",
+				__func__, ret);
+			return ret;
+		}
+
+		if (pdata->rcv_as_l_spk == 1) {
+			set_pa_index_order(pdata->rcv_as_l_spk);
+		}
+	}
+#endif /* CONFIG_SND_SOC_OPLUS_PA_MANAGER */
 	pdata = snd_soc_card_get_drvdata(component->card);
 	if (!pdata)
 		return -EINVAL;
@@ -1286,11 +1374,6 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 			sm_port_map);
 	}
 
-#if defined(CONFIG_SND_SOC_LCT_AUDIO_INFO)
-	/* sapphire: /sys/android_audio/{audio_codec,audio_pa} */
-	lct_audio_info_create_sysfs();
-#endif
-
 	snd_soc_dapm_ignore_suspend(dapm, "EAR");
 	snd_soc_dapm_ignore_suspend(dapm, "AUX");
 	snd_soc_dapm_ignore_suspend(dapm, "LO");
@@ -1302,6 +1385,10 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	snd_soc_dapm_ignore_suspend(dapm, "AMIC4");
 	snd_soc_dapm_sync(dapm);
 
+#ifdef OPLUS_ARCH_EXTENDS
+		//add for sp tuning tools get pcmid and miid
+	snd_soc_add_component_controls(component, oplus_sp_controls, ARRAY_SIZE(oplus_sp_controls));
+#endif /* OPLUS_ARCH_EXTENDS */
         codec_reg_done = true;
         msm_common_dai_link_init(rtd);
 mbhc_cfg_cal:
@@ -1468,6 +1555,26 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (!pdata)
 		return -ENOMEM;
 
+#ifdef CONFIG_SND_SOC_OPLUS_PA_MANAGER
+	// 2023/07/27, Add for pa manager bringup
+	ret = of_property_read_u32(pdev->dev.of_node, "oplus,pa_manager",
+				&pdata->pa_manager);
+	if (!ret) {
+		pr_info("%s pa_manager: %d.\n", __func__, pdata->pa_manager);
+	} else {
+		pr_err("%s not use oplus pa manager.\n", __func__);
+		pdata->pa_manager = 0;
+	}
+	ret = of_property_read_u32(pdev->dev.of_node, "oplus,rcv_as_l_spk",
+				&pdata->rcv_as_l_spk);
+	if (!ret) {
+		pr_info("%s rcv_as_l_spk: %d.\n", __func__, pdata->rcv_as_l_spk);
+	} else {
+		pr_err("%s rcv_as_l_spk.\n", __func__);
+		pdata->rcv_as_l_spk = 0;
+	}
+#endif /* CONFIG_SND_SOC_OPLUS_PA_MANAGER */
+
 	card = populate_snd_card_dailinks(&pdev->dev);
 	if (!card) {
 		dev_err(&pdev->dev, "%s: Card uninitialized\n", __func__);
@@ -1517,12 +1624,6 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 			"property %s not defined in DT\n",
 			__func__, "qcom,wsa-aux-dev-prefix");
 	}
-
-	#ifdef CONFIG_SND_SOC_SIPA
-	soc_aux_init_only_sia81xx(pdev, card);
-	#endif /*CONFIG_SND_SOC_SIPA*/
-
-
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret == -EPROBE_DEFER) {
 		if (codec_reg_done)
@@ -1651,17 +1752,19 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	dev_dbg(&pdev->dev, "%s: setting snd_card to ONLINE\n", __func__);
 	snd_card_set_card_status(SND_CARD_STATUS_ONLINE);
 
+#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+	pr_info("%s: event_id=%u, version:%s\n", __func__, \
+			OPLUS_AUDIO_EVENTID_AUDIO_KERNEL_ERR, AUDIO_KERNEL_FB_VERSION);
+#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
+
 ret:
 	return 0;
 err:
-	#ifdef CONFIG_SND_SOC_SIPA
-	soc_aux_deinit_only_sia81xx(pdev, card);
-	#endif /*CONFIG_SND_SOC_SIPA*/
 	devm_kfree(&pdev->dev, pdata);
 	return ret;
 }
 
-static int msm_asoc_machine_remove(struct platform_device *pdev)
+static void msm_asoc_machine_remove(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
 	struct msm_asoc_mach_data *pdata = NULL;
@@ -1676,8 +1779,6 @@ static int msm_asoc_machine_remove(struct platform_device *pdev)
 	msm_common_snd_deinit(common_pdata);
 	snd_event_master_deregister(&pdev->dev);
 	snd_soc_unregister_card(card);
-
-	return 0;
 }
 
 static struct platform_driver bengal_asoc_machine_driver = {

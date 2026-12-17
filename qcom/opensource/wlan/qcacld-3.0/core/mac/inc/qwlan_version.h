@@ -33,8 +33,8 @@
 #define QWLAN_VERSION_MINOR            0
 #define QWLAN_VERSION_PATCH            9
 #define QWLAN_VERSION_EXTRA            "D"
-#define QWLAN_VERSION_BUILD            20
+#define QWLAN_VERSION_BUILD            22
 
-#define QWLAN_VERSIONSTR               "2.0.9.20D"
+#define QWLAN_VERSIONSTR               "2.0.9.22D"
 
 #endif /* QWLAN_VERSION_H */

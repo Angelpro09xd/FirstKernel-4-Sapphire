@@ -84,7 +84,6 @@ int kgsl_regmap_add_region(struct kgsl_regmap *regmap, struct platform_device *p
 	return ret;
 }
 
-#undef in_range
 #define in_range(a, base, len) \
 	(((a) >= (base)) && ((a) < ((base) + (len))))
 

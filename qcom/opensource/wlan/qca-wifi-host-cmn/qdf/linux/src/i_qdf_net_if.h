@@ -28,6 +28,8 @@
 /* Include Files */
 #include <qdf_types.h>
 #include <qdf_util.h>
+#include <linux/list.h>
+#include <linux/mutex.h>
 #include <linux/netdevice.h>
 
 struct qdf_net_if;
@@ -45,7 +47,25 @@ __qdf_net_if_create_dummy_if(struct qdf_net_if *nif)
 {
 	int ret;
 
-	ret = init_dummy_netdev((struct net_device *)nif);
+	struct net_device *dev = (struct net_device *)nif;
+	dev->reg_state = NETREG_DUMMY;
+	set_bit(__LINK_STATE_PRESENT, &dev->state);
+	set_bit(__LINK_STATE_START, &dev->state);
+	INIT_LIST_HEAD(&dev->napi_list);
+	INIT_LIST_HEAD(&dev->unreg_list);
+	INIT_LIST_HEAD(&dev->close_list);
+	INIT_LIST_HEAD(&dev->link_watch_list);
+	INIT_LIST_HEAD(&dev->adj_list.upper);
+	INIT_LIST_HEAD(&dev->adj_list.lower);
+	INIT_LIST_HEAD(&dev->ptype_all);
+	INIT_LIST_HEAD(&dev->ptype_specific);
+	INIT_LIST_HEAD(&dev->net_notifier_list);
+#ifdef CONFIG_LOCKDEP
+	INIT_LIST_HEAD(&dev->unlink_list);
+#endif
+	mutex_init(&dev->lock);
+	dev_net_set(dev, &init_net);
+	ret = 0;
 
 	return qdf_status_from_os_return(ret);
 }

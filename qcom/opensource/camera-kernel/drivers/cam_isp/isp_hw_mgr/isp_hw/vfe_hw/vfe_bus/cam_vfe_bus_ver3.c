@@ -8,6 +8,7 @@
 #include <linux/slab.h>
 
 #include <media/cam_isp.h>
+#include <soc/qcom/of_common.h>
 
 #include "cam_io_util.h"
 #include "cam_debug_util.h"
@@ -169,6 +170,7 @@ struct cam_vfe_bus_ver3_vfe_out_data {
 	uint32_t                         max_height;
 	struct cam_cdm_utils_ops        *cdm_util_ops;
 	uint32_t                         secure_mode;
+	bool                             k618_secure_caps;	/* k618: camera 21, as counted at acquire */
 	void                            *priv;
 };
 
@@ -1940,6 +1942,7 @@ static int cam_vfe_bus_ver3_acquire_vfe_out(void *bus_priv, void *acquire_args,
 
 	secure_caps = cam_vfe_bus_ver3_can_be_secure(
 		rsrc_data->out_type);
+	rsrc_data->k618_secure_caps = secure_caps;	/* k618: camera 21 -- release goes by this */
 	mode = out_acquire_args->out_port_info->secure_mode;
 	mutex_lock(&rsrc_data->common_data->bus_mutex);
 	if (secure_caps) {
@@ -1964,6 +1967,14 @@ static int cam_vfe_bus_ver3_acquire_vfe_out(void *bus_priv, void *acquire_args,
 		rsrc_data->common_data->num_sec_out++;
 	}
 	mutex_unlock(&rsrc_data->common_data->bus_mutex);
+
+	/* k618: camera 20 -- which output ports of a secure session are secure */
+	if (secure_caps || mode)
+		CAM_INFO(CAM_ISP,
+			"k618: VFE:%u out_type %u (res 0x%x): asked mode %u, port mode %u, can be secure %u, secure outs %u",
+			ver3_bus_priv->common_data.core_index, rsrc_data->out_type,
+			out_acquire_args->out_port_info->res_type, mode, rsrc_data->secure_mode,
+			secure_caps, rsrc_data->common_data->num_sec_out);
 
 	ver3_bus_priv->tasklet_info = acq_args->tasklet;
 	rsrc_data->num_wm = num_wm;
@@ -2069,7 +2080,9 @@ static int cam_vfe_bus_ver3_release_vfe_out(void *bus_priv, void *release_args,
 	vfe_out->cdm_ops = NULL;
 	rsrc_data->cdm_util_ops = NULL;
 
-	secure_caps = cam_vfe_bus_ver3_can_be_secure(rsrc_data->out_type);
+	/* k618: camera 21 -- counted down only if it was counted up (not by the switch as it is now) */
+	secure_caps = rsrc_data->k618_secure_caps;
+	rsrc_data->k618_secure_caps = false;
 	mutex_lock(&rsrc_data->common_data->bus_mutex);
 	if (secure_caps) {
 		if (rsrc_data->secure_mode ==

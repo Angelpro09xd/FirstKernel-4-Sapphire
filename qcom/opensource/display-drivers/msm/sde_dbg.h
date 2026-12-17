@@ -7,7 +7,7 @@
 #ifndef SDE_DBG_H_
 #define SDE_DBG_H_
 
-#include <stdarg.h>
+#include <linux/stdarg.h>
 #include <linux/debugfs.h>
 #include <linux/list.h>
 #include <soc/qcom/minidump.h>
@@ -546,5 +546,9 @@ void sde_rsc_debug_dump(u32 mux_sel);
  *	otherwise reset the dump mode to default mode.
  */
 void sde_dbg_update_dump_mode(bool enable_coredump);
+
+#ifdef OPLUS_FEATURE_DISPLAY
+void oplus_sde_evtlog_dump_all(void);
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 #endif /* SDE_DBG_H_ */

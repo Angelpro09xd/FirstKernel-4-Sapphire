@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2014-2021, The Linux Foundation. All rights reserved.
  * Copyright (C) 2013 Red Hat
  * Author: Rob Clark <robdclark@gmail.com>
@@ -45,12 +45,29 @@
 #include "sde_encoder_dce.h"
 #include "sde_vm.h"
 #include "sde_fence.h"
-
-#include "dsi_panel.h"
+#include <linux/delay.h>
 #include "dsi_display.h"
-#include "dsi_drm.h"
-#include "mi_disp_event.h"
 
+#ifdef OPLUS_FEATURE_DISPLAY
+#include "../oplus/oplus_display_private_api.h"
+#include "../oplus/oplus_dc_diming.h"
+#include "../oplus/oplus_display_panel_common.h"
+#include "../oplus/oplus_display_interface.h"
+#include <linux/ktime.h>
+#endif /* OPLUS_FEATURE_DISPLAY */
+
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+#include "../oplus/oplus_adfr.h"
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
+
+#ifdef OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT
+#include "../oplus/oplus_onscreenfingerprint.h"
+#endif /* OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT */
+
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+#include "dsi_iris_api.h"
+extern u32 iris_pq_disable;
+#endif
 #define SDE_DEBUG_ENC(e, fmt, ...) SDE_DEBUG("enc%d " fmt,\
 		(e) ? (e)->base.base.id : -1, ##__VA_ARGS__)
 
@@ -77,6 +94,13 @@
 
 #define EVT_TIME_OUT_SPLIT 2
 
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+#define DELAY_LOW_FPS_TIMEOUT_US 10000
+#define DELAY_MEDIUM_FPS_TIMEOUT_US 5500
+#define DELAY_HIGHT_FPS_TIMEOUT_US 1000
+extern iris_backlight_update;
+#endif
+
 /* worst case poll time for delay_kickoff to be cleared */
 #define DELAY_KICKOFF_POLL_TIMEOUT_US 100000
 
@@ -85,6 +109,10 @@
 
 #define IS_ROI_UPDATED(a, b) (a.x1 != b.x1 || a.x2 != b.x2 || \
 			a.y1 != b.y1 || a.y2 != b.y2)
+
+#ifdef OPLUS_FEATURE_DISPLAY
+extern bool g_oplus_sw_reset_ctrl_flag;
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 /**
  * enum sde_enc_rc_events - events for resource control state machine
@@ -140,93 +168,6 @@ enum sde_enc_rc_events {
 	SDE_ENC_RC_EVENT_ENTER_IDLE,
 	SDE_ENC_RC_EVENT_EARLY_WAKEUP,
 };
-
-/*
- * LQ LCM (sapphire): poll the master interface line counter until the
- * scanout is inside the active region, so that the panel fps command set is
- * sent outside of the vertical blanking. Returns the number of 50us polls
- * waited, -EINVAL on timeout.
- */
-#define SDE_ENC_WAIT_ACTIVE_RETRY	6000
-
-int sde_encoder_vid_wait_for_active(struct drm_encoder *drm_enc)
-{
-	struct sde_encoder_virt *sde_enc;
-	struct sde_encoder_phys *phys;
-	struct drm_display_mode *mode;
-	u32 ln_cnt, min_ln_cnt, active_lns_cnt;
-	int i, retry = SDE_ENC_WAIT_ACTIVE_RETRY, count = 0;
-
-	if (!drm_enc) {
-		SDE_ERROR("invalid encoder\n");
-		return -EINVAL;
-	}
-
-	sde_enc = to_sde_encoder_virt(drm_enc);
-	for (i = 0; i < sde_enc->num_phys_encs; i++) {
-		phys = sde_enc->phys_encs[i];
-		if (!phys)
-			continue;
-		if (phys->ops.is_master && !phys->ops.is_master(phys))
-			continue;
-
-		mode = &phys->cached_mode;
-		min_ln_cnt = (mode->vtotal - mode->vsync_start) +
-				(mode->vsync_end - mode->vsync_start);
-		active_lns_cnt = mode->vdisplay;
-		while (retry) {
-			ln_cnt = phys->ops.get_line_count(phys);
-			if ((ln_cnt >= min_ln_cnt) &&
-					(ln_cnt < (active_lns_cnt + min_ln_cnt)))
-				return count;
-			count++;
-			udelay(50);
-			retry--;
-		}
-	}
-
-	return -EINVAL;
-}
-
-/* same as above, but only accept the first 1/8 of the active region */
-int sde_encoder_hight_wait_for_active(struct drm_encoder *drm_enc)
-{
-	struct sde_encoder_virt *sde_enc;
-	struct sde_encoder_phys *phys;
-	struct drm_display_mode *mode;
-	u32 ln_cnt, min_ln_cnt, active_lns_cnt;
-	int i, retry = SDE_ENC_WAIT_ACTIVE_RETRY, count = 0;
-
-	if (!drm_enc) {
-		SDE_ERROR("invalid encoder\n");
-		return -EINVAL;
-	}
-
-	sde_enc = to_sde_encoder_virt(drm_enc);
-	for (i = 0; i < sde_enc->num_phys_encs; i++) {
-		phys = sde_enc->phys_encs[i];
-		if (!phys)
-			continue;
-		if (phys->ops.is_master && !phys->ops.is_master(phys))
-			continue;
-
-		mode = &phys->cached_mode;
-		min_ln_cnt = (mode->vtotal - mode->vsync_start) +
-				(mode->vsync_end - mode->vsync_start);
-		active_lns_cnt = mode->vdisplay / 8;
-		while (retry) {
-			ln_cnt = phys->ops.get_line_count(phys);
-			if ((ln_cnt >= min_ln_cnt) &&
-					(ln_cnt < (active_lns_cnt + min_ln_cnt)))
-				return count;
-			count++;
-			udelay(50);
-			retry--;
-		}
-	}
-
-	return -EINVAL;
-}
 
 void sde_encoder_uidle_enable(struct drm_encoder *drm_enc, bool enable)
 {
@@ -419,6 +360,14 @@ static bool _sde_encoder_is_autorefresh_enabled(
 	if (!drm_conn || !drm_conn->state)
 		return false;
 
+#if defined(CONFIG_PXLW_IRIS)
+	if (iris_is_chip_supported()) {
+		struct sde_encoder_phys *phys = sde_enc->phys_encs[0];
+
+		if (phys && iris_is_display1_autorefresh_enabled(phys))
+			return true;
+	}
+#endif
 	return sde_connector_get_property(drm_conn->state,
 			CONNECTOR_PROP_AUTOREFRESH) ? true : false;
 }
@@ -773,6 +722,7 @@ void sde_encoder_destroy(struct drm_encoder *drm_enc)
 			phys->ops.destroy(phys);
 			--sde_enc->num_phys_encs;
 			sde_enc->phys_vid_encs[i] = NULL;
+			sde_enc->phys_encs[i] = NULL;
 		}
 
 		phys = sde_enc->phys_cmd_encs[i];
@@ -780,6 +730,7 @@ void sde_encoder_destroy(struct drm_encoder *drm_enc)
 			phys->ops.destroy(phys);
 			--sde_enc->num_phys_encs;
 			sde_enc->phys_cmd_encs[i] = NULL;
+			sde_enc->phys_encs[i] = NULL;
 		}
 
 		phys = sde_enc->phys_encs[i];
@@ -1680,6 +1631,31 @@ static int _sde_encoder_rsc_state_trigger(struct drm_encoder *drm_enc, enum sde_
 	return ret;
 }
 
+static void sde_encoder_wait_for_event_wakeup(struct drm_encoder *drm_enc, int curr_fps)
+{
+	struct sde_encoder_virt *sde_enc;
+	u64 frame_time_ns = 0;
+	ktime_t next_vsync_timestamp, prev_vsync_timestamp;
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	if (!sde_enc->cur_master || !curr_fps) {
+		pr_info("invalid args %d %d\n", curr_fps, sde_enc->cur_master);
+		SDE_EVT32(0x1111);
+		return;
+	}
+
+	frame_time_ns =  div_u64(1000000000, curr_fps);
+	prev_vsync_timestamp = sde_encoder_get_last_vsync_ts_cmd(sde_enc->cur_master);
+	prev_vsync_timestamp = ktime_to_ns(prev_vsync_timestamp);
+	next_vsync_timestamp = ktime_add_ns(prev_vsync_timestamp, frame_time_ns);
+	if (ktime_after(next_vsync_timestamp, ktime_get_ns()) &&
+		ktime_sub_ns(next_vsync_timestamp, ktime_get_ns()) < 2000000) {
+		SDE_EVT32(0x1111, prev_vsync_timestamp? prev_vsync_timestamp >> 32 :0,
+			prev_vsync_timestamp? prev_vsync_timestamp & 0xffffffff : 0);
+		msleep(4);
+	}
+}
+
 static int _sde_encoder_update_rsc_client(
 		struct drm_encoder *drm_enc, bool enable)
 {
@@ -1694,12 +1670,24 @@ static int _sde_encoder_update_rsc_client(
 	struct drm_display_mode *mode;
 	bool is_vid_mode;
 	struct drm_encoder *enc;
+	struct dsi_display *dsi_display __maybe_unused = NULL;
 
 	if (!drm_enc || !drm_enc->dev) {
 		SDE_ERROR("invalid encoder arguments\n");
 		return -EINVAL;
 	}
 
+#ifdef OPLUS_FEATURE_DISPLAY
+	dsi_display = get_main_display();
+
+	if (!dsi_display || !dsi_display->panel || !dsi_display->panel->cur_mode
+		|| !dsi_display->panel->cur_mode->priv_info) {
+		SDE_ERROR("sde encoder Invalid params(s) dsi_display %pK, panel %pK\n",
+			dsi_display,
+			((dsi_display) ? dsi_display->panel : NULL));
+		return -EINVAL;
+	}
+#endif
 	sde_enc = to_sde_encoder_virt(drm_enc);
 	mode_info = &sde_enc->mode_info;
 
@@ -1762,6 +1750,22 @@ static int _sde_encoder_update_rsc_client(
 	    (rsc_config->prefill_lines != mode_info->prefill_lines) ||
 	    (rsc_config->jitter_numer != mode_info->jitter_numer) ||
 	    (rsc_config->jitter_denom != mode_info->jitter_denom)) {
+#ifdef OPLUS_FEATURE_DISPLAY
+	    if (dsi_display && dsi_display->panel && (!strcmp(dsi_display->panel->name, "AC190 P 4 A0013 video mode dsi panel") ||
+		    !strcmp(dsi_display->panel->name, "AC190 P D A0018 video mode dsi panel") ||
+		    !strcmp(dsi_display->panel->name, "AC190 P D 1 A0018 video mode dsi panel") ||
+		    !strcmp(dsi_display->panel->name, "td4160 hx alpha l4 video mode dsi panel") ||
+		    !strcmp(dsi_display->panel->name, "ili9883c boe alpha l4 video mode dsi panel") ||
+		    !strcmp(dsi_display->panel->name, "td4160 hx alpha b4 video mode dsi panel") ||
+		    !strcmp(dsi_display->panel->name, "ili9883c boe alpha b4 video mode dsi panel"))) {
+			SDE_DEBUG("dsi_display->panel->name:%s\n", dsi_display->panel->name);
+			if ((rsc_config->fps != mode_info->frame_rate) &&
+				sde_encoder_check_curr_mode(&sde_enc->base,
+					MSM_DISPLAY_CMD_MODE)) {
+				sde_encoder_wait_for_event_wakeup(drm_enc, rsc_config->fps);
+			}
+	    }
+#endif
 		rsc_config->fps = mode_info->frame_rate;
 		rsc_config->vtotal = mode_info->vtotal;
 		rsc_config->prefill_lines = mode_info->prefill_lines;
@@ -2223,6 +2227,18 @@ static int _sde_encoder_rc_pre_modeset(struct drm_encoder *drm_enc,
 		sde_enc->rc_state = SDE_ENC_RC_STATE_ON;
 	}
 
+	if (sde_encoder_has_dsc_hw_rev_2(sde_enc))
+ 		goto skip_wait;
+
+	ret = sde_encoder_wait_for_event(drm_enc, MSM_ENC_TX_COMPLETE);
+	if (ret && ret != -EWOULDBLOCK) {
+		SDE_ERROR_ENC(sde_enc, "wait for commit done returned %d\n", ret);
+		SDE_EVT32(DRMID(drm_enc), sw_event, sde_enc->rc_state, ret, SDE_EVTLOG_ERROR);
+		ret = -EINVAL;
+		goto end;
+	}
+
+skip_wait:
 	SDE_EVT32(DRMID(drm_enc), sw_event, sde_enc->rc_state,
 		SDE_ENC_RC_STATE_MODESET, SDE_EVTLOG_FUNC_CASE5);
 
@@ -2416,8 +2432,13 @@ end:
 	return ret;
 }
 
+#ifndef OPLUS_FEATURE_DISPLAY
 static int sde_encoder_resource_control(struct drm_encoder *drm_enc,
 		u32 sw_event)
+#else
+int sde_encoder_resource_control(struct drm_encoder *drm_enc,
+		u32 sw_event)
+#endif /* OPLUS_FEATURE_DISPLAY */
 {
 	struct sde_encoder_virt *sde_enc;
 	struct msm_drm_private *priv;
@@ -2615,6 +2636,13 @@ static int sde_encoder_virt_modeset_rc(struct drm_encoder *drm_enc,
 	struct drm_display_mode *old_adj_mode = NULL;
 	int ret;
 	bool is_cmd_mode = false, res_switch = false;
+
+#ifdef OPLUS_FEATURE_DISPLAY
+	if (sde_enc == NULL) {
+		SDE_ERROR("invalid pointer sde_enc");
+		return -EFAULT;
+	}
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 	if (sde_encoder_check_curr_mode(drm_enc, MSM_DISPLAY_CMD_MODE))
 		is_cmd_mode = true;
@@ -3037,6 +3065,12 @@ static void _sde_encoder_setup_dither(struct sde_encoder_phys *phys)
 	num_lm = sde_rm_topology_get_num_lm(&sde_kms->rm, topology);
 	for (i = 0; i < num_lm; i++) {
 		hw_pp = sde_enc->hw_pp[i];
+#if defined(CONFIG_PXLW_IRIS)
+		if (iris_is_chip_supported() && (iris_pq_disable & 0x01)) {
+			phys->hw_pp->ops.setup_dither(phys->hw_pp, NULL, 0);
+			continue;
+		}
+#endif
 		phys->hw_pp->ops.setup_dither(hw_pp,
 				dither_cfg, len);
 	}
@@ -3156,6 +3190,9 @@ static void sde_encoder_off_work(struct kthread_work *work)
 	struct sde_encoder_virt *sde_enc = container_of(work,
 			struct sde_encoder_virt, delayed_off_work.work);
 	struct drm_encoder *drm_enc;
+#ifdef OPLUS_FEATURE_DISPLAY
+	struct sde_connector *c_conn = NULL;
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 	if (!sde_enc) {
 		SDE_ERROR("invalid sde encoder\n");
@@ -3163,7 +3200,19 @@ static void sde_encoder_off_work(struct kthread_work *work)
 	}
 	drm_enc = &sde_enc->base;
 
+#ifdef OPLUS_FEATURE_DISPLAY
+	if (sde_enc->cur_master && sde_enc->cur_master->connector) {
+		c_conn = to_sde_connector(sde_enc->cur_master->connector);
+		if (c_conn) {
+			oplus_panel_cmdq_pack_status_reset(c_conn);
+		}
+	}
+#endif /* OPLUS_FEATURE_DISPLAY */
+
 	SDE_ATRACE_BEGIN("sde_encoder_off_work");
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+	oplus_adfr_idle_mode_handle(sde_enc, true);
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
 	sde_encoder_idle_request(drm_enc);
 	SDE_ATRACE_END("sde_encoder_off_work");
 }
@@ -3652,16 +3701,6 @@ static void sde_encoder_underrun_callback(struct drm_encoder *drm_enc,
 	SDE_ATRACE_BEGIN("encoder_underrun_callback");
 	atomic_inc(&phy_enc->underrun_cnt);
 	SDE_EVT32(DRMID(drm_enc), atomic_read(&phy_enc->underrun_cnt));
-	SDE_ERROR("%s underrun count %d!\n", drm_enc ? drm_enc->name : "null",
-			atomic_read(&phy_enc->underrun_cnt));
-	if (drm_enc && sde_enc->disp_info.intf_type == DRM_MODE_CONNECTOR_DSI &&
-			to_sde_connector(phy_enc->connector)->display) {
-		struct mi_event_info event_info = {
-			.event_type = MI_EVENT_PANEL_UNDERRUN,
-		};
-
-		mi_disp_mievent_int(MI_DISP_PRIMARY, &event_info);
-	}
 	if (sde_enc->cur_master &&
 			sde_enc->cur_master->ops.get_underrun_line_count)
 		sde_enc->cur_master->ops.get_underrun_line_count(
@@ -3678,6 +3717,14 @@ static void sde_encoder_underrun_callback(struct drm_encoder *drm_enc,
 	SDE_DBG_CTRL("panic_underrun");
 
 	SDE_ATRACE_END("encoder_underrun_callback");
+
+#ifdef OPLUS_FEATURE_DISPLAY
+	SDE_MM_ERROR("DisplayDriverID@@422$$sde encoder underrun callback! Count=%d",
+			atomic_read(&phy_enc->underrun_cnt));
+//	if (get_eng_version() == AGING) {
+//		SDE_DBG_DUMP(SDE_DBG_BUILT_IN_ALL, "panic");
+//	}
+#endif /* OPLUS_FEATURE_DISPLAY */
 }
 
 void sde_encoder_register_vblank_callback(struct drm_encoder *drm_enc,
@@ -4615,6 +4662,10 @@ static int _sde_encoder_prepare_for_kickoff_processing(struct drm_encoder *drm_e
 	/* if any phys needs reset, reset all phys, in-order */
 	if (needs_hw_reset)
 		sde_encoder_needs_hw_reset(drm_enc);
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+	iris_sde_prepare_for_kickoff(sde_enc->num_phys_encs,
+			sde_enc->phys_encs[0]);
+#endif
 
 	_sde_encoder_update_master(drm_enc, params);
 
@@ -4647,6 +4698,519 @@ static int _sde_encoder_prepare_for_kickoff_processing(struct drm_encoder *drm_e
 
 	return ret;
 }
+
+#ifdef OPLUS_FEATURE_DISPLAY
+/* Add for backlight smooths */
+struct oplus_apollo_bk apollo_bk;
+u32 g_oplus_save_pcc = 0;
+
+extern int backlight_smooth_enable;
+
+static int get_current_vsync_period(struct drm_connector *connector)
+{
+	struct sde_connector *c_conn = to_sde_connector(connector);
+	struct dsi_display *dsi_display __maybe_unused = NULL;
+
+	dsi_display = c_conn->display;
+
+	if (!dsi_display || !dsi_display->panel || !dsi_display->panel->cur_mode
+		|| !dsi_display->panel->cur_mode->priv_info) {
+		SDE_ERROR("Invalid params(s) dsi_display %pK, panel %pK\n",
+			dsi_display,
+			((dsi_display) ? dsi_display->panel : NULL));
+		return -EINVAL;
+	}
+
+	return dsi_display->panel->cur_mode->priv_info->vsync_period;
+}
+
+static int get_current_vsync_width(struct drm_connector *connector)
+{
+	struct sde_connector *c_conn = to_sde_connector(connector);
+	struct dsi_display *dsi_display __maybe_unused = NULL;
+
+	dsi_display = c_conn->display;
+
+	if (!dsi_display || !dsi_display->panel || !dsi_display->panel->cur_mode
+		|| !dsi_display->panel->cur_mode->priv_info) {
+		SDE_ERROR("Invalid params(s) dsi_display %pK, panel %pK\n",
+			dsi_display,
+			((dsi_display) ? dsi_display->panel : NULL));
+		return -EINVAL;
+	}
+
+	return dsi_display->panel->cur_mode->priv_info->vsync_width;
+}
+
+static int get_current_refresh_rate(struct drm_connector *connector)
+{
+	struct sde_connector *c_conn = to_sde_connector(connector);
+	struct dsi_display *dsi_display __maybe_unused = NULL;
+
+	dsi_display = c_conn->display;
+
+	if (!dsi_display || !dsi_display->panel || !dsi_display->panel->cur_mode
+		|| !dsi_display->panel->cur_mode->priv_info) {
+		SDE_ERROR("Invalid params(s) dsi_display %pK, panel %pK\n",
+			dsi_display,
+			((dsi_display) ? dsi_display->panel : NULL));
+		return -EINVAL;
+	}
+
+	return dsi_display->panel->cur_mode->priv_info->refresh_rate;
+}
+
+static int get_current_display_brightness(struct drm_connector *connector)
+{
+	struct sde_connector *c_conn = to_sde_connector(connector);
+	struct dsi_display *dsi_display __maybe_unused = NULL;
+	int brightness_level = 0;
+
+	dsi_display = c_conn->display;
+
+	if (!dsi_display || !dsi_display->panel || !dsi_display->panel->cur_mode) {
+		SDE_ERROR("Invalid params(s) dsi_display %pK, panel %pK\n",
+			dsi_display,
+			((dsi_display) ? dsi_display->panel : NULL));
+		return -EINVAL;
+	}
+
+	brightness_level = dsi_display->panel->bl_config.bl_level;
+
+	return brightness_level;
+}
+
+static bool is_support_apollo_bk(struct drm_connector *connector)
+{
+	struct sde_connector *c_conn = to_sde_connector(connector);
+	struct dsi_display *dsi_display __maybe_unused = NULL;
+
+	if(c_conn->connector_type == DRM_MODE_CONNECTOR_DSI) {
+		dsi_display = c_conn->display;
+
+		if (!dsi_display || !dsi_display->panel || !dsi_display->panel->oplus_priv.vendor_name) {
+			SDE_ERROR("Invalid params(s) dsi_display %pK, panel %pK\n",
+				dsi_display,
+				((dsi_display) ? dsi_display->panel : NULL));
+			return -EINVAL;
+		}
+
+#if defined(CONFIG_PXLW_IRIS)
+		if (iris_is_chip_supported()) {
+			if (!strcmp(dsi_display->display_type, "secondary")) {
+				pr_info("%s: iris secondary panel no need config!\n", __func__);
+				return false;
+			}
+		}
+#endif
+
+		if (dsi_display->panel->oplus_priv.is_apollo_support) {
+			return true;
+		}else {
+			return false;
+		}
+	} else {
+		return false;
+	}
+}
+
+bool is_spread_backlight(struct dsi_display *display, int level)
+{
+	if ((display != NULL) && (display->panel != NULL)
+		&& (level <= display->panel->oplus_priv.sync_brightness_level) && (level >= 2)) {
+		return true;
+	}
+	else if (((display != NULL) && (display->panel != NULL)
+		&& (display->panel->oplus_priv.dc_apollo_sync_enable)
+		&& (((level <= display->panel->oplus_priv.sync_brightness_level) && (level >= 2))
+		|| (level == display->panel->oplus_priv.dc_apollo_sync_brightness_level)))) {
+		return true;
+	}
+	else {
+		return false;
+	}
+}
+
+void update_pending_backlight(struct dsi_display *display, int level) {
+	if (display == NULL) {
+		return;
+	}
+
+	if (!strcmp(display->display_type, "primary")) {
+		apollo_bk.g_pri_bk_level = level;
+	} else if (!strcmp(display->display_type, "secondary")) {
+		apollo_bk.g_sec_bk_level = level;
+	} else {
+		// Ignore
+	}
+}
+
+int oplus_backlight_wait_vsync(struct drm_encoder *drm_enc)
+{
+	SDE_ATRACE_BEGIN("wait_vsync");
+
+	if (!drm_enc || !drm_enc->crtc ) {
+		SDE_ERROR("%s encoder is disabled", __func__);
+		return -ENOLINK;
+	}
+
+	if (sde_encoder_is_disabled(drm_enc)) {
+		SDE_ERROR("%s encoder is disabled", __func__);
+		return -EIO;
+	}
+
+	//mutex_unlock(&panel->panel_lock);
+	sde_encoder_wait_for_event(drm_enc,  MSM_ENC_VBLANK);
+	//mutex_lock(&panel->panel_lock);
+	SDE_ATRACE_END("wait_vsync");
+
+	return 0;
+}
+
+static int oplus_setbacklight_by_display_type(struct drm_encoder *drm_enc) {
+	struct sde_encoder_virt *sde_enc = NULL;
+	struct dsi_display *display = NULL;
+	struct sde_connector *c_conn = NULL;
+	int rc = 0;
+	char tag_name[64];
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	if (sde_enc == NULL)
+		return -EFAULT;
+
+	c_conn = to_sde_connector(sde_enc->phys_encs[0]->connector);
+	if (c_conn == NULL)
+		return -EFAULT;
+
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+		return 0;
+
+	display = c_conn->display;
+	if (display == NULL)
+		return -EFAULT;
+
+	if (!strcmp(display->display_type, "primary")) {
+		snprintf(tag_name, sizeof(tag_name), "primary: %d", apollo_bk.g_pri_bk_level);
+		SDE_ATRACE_BEGIN(tag_name);
+		rc = c_conn->ops.set_backlight(&c_conn->base, display, apollo_bk.g_pri_bk_level);
+		SDE_ATRACE_END(tag_name);
+	} else if (!strcmp(display->display_type, "secondary")) {
+		snprintf(tag_name, sizeof(tag_name), "secondary: %d", apollo_bk.g_sec_bk_level);
+		SDE_ATRACE_BEGIN(tag_name);
+		rc = c_conn->ops.set_backlight(&c_conn->base, display, apollo_bk.g_sec_bk_level);
+		SDE_ATRACE_END(tag_name);
+	}
+
+	return rc;
+}
+
+#define to_sde_encoder_phys_cmd(x) \
+	container_of(x, struct sde_encoder_phys_cmd, base)
+
+#define DEBOUNCE_TIME 1200
+
+int oplus_sync_panel_brightness(enum oplus_sync_method method, struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc = NULL;
+	struct sde_encoder_phys *phys_encoder = NULL;
+	struct sde_connector *c_conn = NULL;
+	struct dsi_display *display = NULL;
+	int rc = 0;
+	struct sde_encoder_phys_cmd *cmd_enc = NULL;
+	struct sde_encoder_phys_cmd_te_timestamp *te_timestamp;
+	s64 us_per_frame;
+	u32 vsync_width;
+	ktime_t last_te_timestamp;
+	s64 delay;
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	phys_encoder = sde_enc->phys_encs[0];
+
+	if (phys_encoder == NULL)
+		return -EFAULT;
+	if (phys_encoder->connector == NULL)
+		return -EFAULT;
+
+	c_conn = to_sde_connector(phys_encoder->connector);
+	if (c_conn == NULL)
+		return -EFAULT;
+
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+		return 0;
+
+	display = c_conn->display;
+	if (display == NULL)
+		return -EFAULT;
+
+	cmd_enc = to_sde_encoder_phys_cmd(phys_encoder);
+	if (cmd_enc == NULL) {
+		return -EFAULT;
+	}
+
+	us_per_frame = get_current_vsync_period(sde_enc->cur_master->connector);
+	vsync_width = get_current_vsync_width(sde_enc->cur_master->connector);
+	te_timestamp = list_last_entry(&cmd_enc->te_timestamp_list, struct sde_encoder_phys_cmd_te_timestamp, list);
+	last_te_timestamp = te_timestamp->timestamp;
+
+	if ((!strcmp(display->display_type, "primary") &&
+			is_spread_backlight(display, apollo_bk.g_pri_bk_level) &&
+			(apollo_bk.g_pri_bk_level != get_current_display_brightness(sde_enc->cur_master->connector))) ||
+		(!strcmp(display->display_type, "secondary") &&
+			is_spread_backlight(display, apollo_bk.g_sec_bk_level) &&
+			(apollo_bk.g_sec_bk_level != get_current_display_brightness(sde_enc->cur_master->connector)))) {
+		SDE_ATRACE_BEGIN("sync_panel_brightness");
+		delay = vsync_width - (ktime_to_us(ktime_sub(ktime_get(), last_te_timestamp)) % us_per_frame);
+		if (delay > 0) {
+			SDE_EVT32(us_per_frame, last_te_timestamp, delay);
+			usleep_range(delay, delay + 100);
+		}
+
+		if ((ktime_to_us(ktime_sub(ktime_get(), last_te_timestamp)) % us_per_frame) > (us_per_frame - DEBOUNCE_TIME)) {
+			SDE_EVT32(us_per_frame, last_te_timestamp);
+			usleep_range(DEBOUNCE_TIME + vsync_width, DEBOUNCE_TIME + 100 + vsync_width);
+		}
+		if (method == OPLUS_PREPARE_KICKOFF_METHOD) {
+			rc = oplus_setbacklight_by_display_type(drm_enc);
+			c_conn->unset_bl_level = 0;
+		} else if(method == OPLUS_POST_KICKOFF_METHOD) {
+			rc = oplus_setbacklight_by_display_type(drm_enc);
+			c_conn->unset_bl_level = 0;
+		} else {
+			oplus_backlight_wait_vsync(c_conn->encoder);
+			rc = oplus_setbacklight_by_display_type(drm_enc);
+			c_conn->unset_bl_level = 0;
+		}
+		SDE_ATRACE_END("sync_panel_brightness");
+	}
+
+	return rc;
+}
+
+// Use oplus_set_brightness instead of backlight_device_set_brightness to avoid time consumption of backlight_generate_event()
+int oplus_set_brightness(struct backlight_device *bd,
+				    unsigned long brightness)
+{
+	int rc = -ENXIO;
+
+	mutex_lock(&bd->ops_lock);
+	if (bd->ops) {
+		if (brightness > bd->props.max_brightness)
+			rc = -EINVAL;
+		else {
+			pr_debug("set brightness to %lu\n", brightness);
+			bd->props.brightness = brightness;
+			rc = backlight_update_status(bd);
+		}
+	}
+	mutex_unlock(&bd->ops_lock);
+
+	return rc;
+}
+
+int oplus_sync_panel_brightness_video(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc = NULL;
+	struct sde_encoder_phys *phys_encoder = NULL;
+	struct sde_connector *c_conn = NULL;
+	struct dsi_display *display = NULL;
+	int ret = 0;
+	u32 brightness = 0;
+
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	phys_encoder = sde_enc->phys_encs[0];
+	if (!phys_encoder || !phys_encoder->connector) {
+		SDE_ERROR("phys_encoder or connector is null\n");
+		return -EFAULT;
+	}
+
+	c_conn = to_sde_connector(phys_encoder->connector);
+	if (!c_conn) {
+		SDE_ERROR("c_conn is null\n");
+		return -EFAULT;
+	}
+	if (!c_conn->base.state) {
+		SDE_ERROR("c_conn->base.state is null\n");
+		return -EFAULT;
+	}
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI) {
+		SDE_INFO("connector_type is not DSI.\n");
+		return 0;
+	}
+
+	display = c_conn->display;
+	if (!display || !display->panel) {
+		SDE_ERROR("display is null\n");
+		return -EFAULT;
+	}
+	if (display->panel->panel_mode != DSI_OP_VIDEO_MODE) {
+		return 0;
+	}
+	if(c_conn->bl_need_sync) {
+		brightness = sde_connector_get_property(c_conn->base.state, CONNECTOR_PROP_SYNC_BACKLIGHT_LEVEL);
+		if((display->panel->power_mode == SDE_MODE_DPMS_ON) && brightness) {
+
+			char tag_name[64];
+			snprintf(tag_name, sizeof(tag_name), "%s: %d", display->display_type, brightness);
+
+			SDE_ATRACE_BEGIN(tag_name);
+			ret = oplus_set_brightness(c_conn->bl_device, brightness);
+			SDE_ATRACE_END(tag_name);
+			if (ret) {
+				SDE_ERROR("Failed to set brightness\n");
+				return ret;
+			}
+		}
+		c_conn->bl_need_sync = false;
+	}
+
+	return ret;
+}
+
+
+int oplus_sync_panel_brightness_v2(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc = NULL;
+	struct sde_encoder_phys *phys_encoder = NULL;
+	struct sde_connector *c_conn = NULL;
+	struct dsi_display *display = NULL;
+	struct sde_connector_state *c_state;
+	int rc = 0;
+	struct sde_encoder_phys_cmd *cmd_enc = NULL;
+	struct sde_encoder_phys_cmd_te_timestamp *te_timestamp;
+	u32 us_per_frame;
+	u32 vsync_width;
+	u32 refresh_rate;
+	ktime_t last_te_timestamp;
+	s64 delay;
+	bool sync_backlight;
+	u32 brightness;
+	u32 debounce_time;
+	char tag_name[64];
+	char vsync_width_name[64];
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	phys_encoder = sde_enc->phys_encs[0];
+
+	if (phys_encoder == NULL)
+		return -EFAULT;
+	if (phys_encoder->connector == NULL)
+		return -EFAULT;
+
+	c_conn = to_sde_connector(phys_encoder->connector);
+	if (c_conn == NULL)
+		return -EFAULT;
+
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+		return 0;
+
+	c_state = to_sde_connector_state(c_conn->base.state);
+
+	display = c_conn->display;
+	if (display == NULL)
+		return -EFAULT;
+
+	if (display->panel->panel_mode != DSI_OP_CMD_MODE) {
+		return 0;
+	}
+
+	cmd_enc = to_sde_encoder_phys_cmd(phys_encoder);
+	if (cmd_enc == NULL) {
+		return -EFAULT;
+	}
+
+
+	us_per_frame = get_current_vsync_period(sde_enc->cur_master->connector);
+	vsync_width = get_current_vsync_width(sde_enc->cur_master->connector);
+	refresh_rate = get_current_refresh_rate(sde_enc->cur_master->connector);
+	debounce_time = display->panel->cur_mode->priv_info->sync_bl_debounce;
+
+	te_timestamp = list_last_entry(&cmd_enc->te_timestamp_list, struct sde_encoder_phys_cmd_te_timestamp, list);
+	if (display->panel->last_us_per_frame == 0 || display->panel->last_vsync_width == 0) {
+		display->panel->last_us_per_frame = us_per_frame;
+		display->panel->last_vsync_width = vsync_width;
+	}
+
+	if (display->panel->last_refresh_rate != refresh_rate) {
+		if ((display->panel->last_refresh_rate == 120 && refresh_rate == 90)
+			|| (display->panel->last_refresh_rate == 60 && refresh_rate == 120)
+			|| (display->panel->last_refresh_rate == 120 && refresh_rate == 60)) {
+			display->panel->work_frame = 1;	// two frame work
+		} else {
+			display->panel->work_frame = 0;	// one frame work
+		}
+	}
+
+	if (te_timestamp == NULL) {
+		return rc;
+	}
+
+	last_te_timestamp = te_timestamp->timestamp;
+	sync_backlight = c_conn->bl_need_sync;
+	display->panel->oplus_priv.need_sync = sync_backlight;
+	c_conn->bl_need_sync = false;
+
+	//in debounce time, update last_vsync_width from next frame
+	if (((last_te_timestamp > display->panel->ts_timestamp && display->panel->work_frame == 1) || display->panel->work_frame == 0) &&
+		(ktime_to_us(ktime_sub(ktime_get(), last_te_timestamp)) % display->panel->last_us_per_frame) > (display->panel->last_us_per_frame - DEBOUNCE_TIME)) {
+		display->panel->last_vsync_width = vsync_width;
+	}
+	//updates the last_us_per_frame & last_vsync_width after timing switch
+	if ((last_te_timestamp - display->panel->ts_timestamp) >= display->panel->work_frame * display->panel->last_us_per_frame * 1000) {
+		display->panel->last_us_per_frame = us_per_frame;
+		display->panel->last_vsync_width = vsync_width;
+		display->panel->last_refresh_rate = refresh_rate;
+	}
+
+	if (sync_backlight) {
+		snprintf(vsync_width_name, sizeof(vsync_width_name), "%d:%d", display->panel->last_vsync_width, display->panel->last_us_per_frame);
+		SDE_ATRACE_BEGIN("sync_panel_brightness");
+		SDE_ATRACE_BEGIN(vsync_width_name);
+		brightness = sde_connector_get_property(c_conn->base.state, CONNECTOR_PROP_SYNC_BACKLIGHT_LEVEL);
+		delay = display->panel->last_vsync_width - (ktime_to_us(ktime_sub(ktime_get(), last_te_timestamp)) % display->panel->last_us_per_frame);
+		if (delay > 0) {
+			SDE_EVT32(display->panel->last_us_per_frame, last_te_timestamp, delay);
+			usleep_range(delay, delay + 100);
+		}
+		if ((ktime_to_us(ktime_sub(ktime_get(), last_te_timestamp)) % display->panel->last_us_per_frame) > (display->panel->last_us_per_frame - debounce_time)) {
+			SDE_EVT32(display->panel->last_us_per_frame, last_te_timestamp);
+			usleep_range(debounce_time + display->panel->last_vsync_width, debounce_time + 100 + display->panel->last_vsync_width);
+		}
+		snprintf(tag_name, sizeof(tag_name), "%s: %d", display->display_type, brightness);
+		SDE_ATRACE_BEGIN(tag_name);
+		rc = oplus_set_brightness(c_conn->bl_device, brightness);
+		SDE_ATRACE_END(tag_name);
+		SDE_ATRACE_END(vsync_width_name);
+		SDE_ATRACE_END("sync_panel_brightness");
+	}
+
+	return rc;
+}
+
+
+int dc_apollo_sync_hbmon(struct dsi_display *display)
+{
+	if (display == NULL)
+		return 0;
+	if (display->panel == NULL)
+		return 0;
+
+	if (display->panel->oplus_priv.dc_apollo_sync_enable) {
+#ifdef OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT
+		if (oplus_ofp_is_supported() && !oplus_ofp_oled_capacitive_is_enabled()
+				&& !oplus_ofp_ultrasonic_is_enabled()) {
+			if (oplus_ofp_get_hbm_state()) {
+				return 1;
+			}
+		}
+#endif /* OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT */
+
+		return 0;
+	} else {
+		return 0;
+	}
+}
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 int sde_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc,
 		struct sde_encoder_kickoff_params *params)
@@ -4705,7 +5269,15 @@ int sde_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc,
 			if (sde_enc->cur_master &&
 					sde_connector_is_qsync_updated(
 					sde_enc->cur_master->connector))
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+			{
+				OPLUS_ADFR_TRACE_BEGIN("_helper_flush_qsync");
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
 				_helper_flush_qsync(phys);
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+				OPLUS_ADFR_TRACE_END("_helper_flush_qsync");
+			}
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
 		}
 	}
 
@@ -4734,9 +5306,13 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 	struct sde_encoder_virt *sde_enc;
 	struct sde_encoder_phys *phys;
 	struct sde_kms *sde_kms;
+#if defined(CONFIG_PXLW_IRIS)
+	u32 nits, scale;
+	char tag_name[64];
+#endif
+	struct sde_encoder_phys *phys_encoder = NULL;
+	struct sde_connector *c_conn = NULL;
 	unsigned int i;
-	struct sde_connector *sde_conn;
-	struct dsi_display *display;
 
 	if (!drm_enc) {
 		SDE_ERROR("invalid encoder\n");
@@ -4745,25 +5321,16 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 	SDE_ATRACE_BEGIN("encoder_kickoff");
 	sde_enc = to_sde_encoder_virt(drm_enc);
 
-	sde_conn = to_sde_connector(sde_enc->cur_master->connector);
-	if (!sde_conn)
-		SDE_ERROR("fps sde_encoder_kickoff sde_conn is null\n");
-	/* fixed: stock dereferenced sde_conn even when NULL */
-	display = sde_conn ? sde_conn->display : NULL;
-	if (!display)
-		SDE_ERROR("fps sde_encoder_kickoff display is null\n");
-
 	SDE_DEBUG_ENC(sde_enc, "\n");
 
-	if (sde_enc->disp_info.intf_type == DRM_MODE_CONNECTOR_DSI) {
-		struct drm_bridge *bridge = drm_bridge_chain_get_first_bridge(drm_enc);
-
-		if (!bridge) {
-			DSI_DEBUG("bridge is not available\n");
-			return;
-		}
-		display = container_of(bridge, struct dsi_bridge, base)->display;
-	}
+	phys_encoder = sde_enc->phys_encs[0];
+	if (phys_encoder == NULL)
+		return;
+	if (phys_encoder->connector == NULL)
+		return;
+	c_conn = to_sde_connector(phys_encoder->connector);
+	if (c_conn == NULL)
+		return;
 
 	if (sde_enc->delay_kickoff) {
 		u32 loop_count = 20;
@@ -4778,6 +5345,42 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 		SDE_EVT32(DRMID(drm_enc), i, SDE_EVTLOG_FUNC_CASE1);
 	}
 
+#ifdef OPLUS_FEATURE_DISPLAY
+	/* Add for backlight smooths */
+	if ((is_support_apollo_bk(sde_enc->cur_master->connector) == true) && backlight_smooth_enable && !dc_apollo_sync_hbmon(get_main_display())) {
+		if (sde_enc->num_phys_encs > 0 ) {
+			oplus_sync_panel_brightness(OPLUS_POST_KICKOFF_METHOD, drm_enc);
+		}
+	} else {
+#if defined(CONFIG_PXLW_IRIS)
+		scale = sde_connector_get_property(c_conn->base.state, CONNECTOR_PROP_SET_DIMMING_SCALE);
+		if (c_conn->dimming_scale_dirty || (c_conn->bl_nits_dirty && scale > 10000)) {
+			nits = sde_connector_get_property(c_conn->base.state, CONNECTOR_PROP_SET_BACKLIGHT_NITS);
+			snprintf(tag_name, sizeof(tag_name), "EDR:%d: %d", nits, scale);
+			SDE_ATRACE_BEGIN(tag_name);
+			iris_EDR_backlight_ctrl(nits, scale);
+			SDE_ATRACE_END(tag_name);
+			c_conn->dimming_scale_dirty = false;
+			c_conn->bl_nits_dirty = false;
+		}
+#endif
+		oplus_sync_panel_brightness_v2(drm_enc);
+	}
+
+	oplus_set_osc_status(drm_enc);
+#endif /* OPLUS_FEATURE_DISPLAY */
+
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+	iris_sde_encoder_kickoff(sde_enc->num_phys_encs,
+			sde_enc->phys_encs[0]);
+
+	if (iris_is_chip_supported() || iris_is_softiris_supported()) {
+		if (sde_enc->cur_master && sde_enc->cur_master->connector && (iris_backlight_update > 0)) {
+			sde_encoder_wait_vblack(sde_enc->cur_master->connector, drm_enc, 1);
+			sde_encoder_pre_kickoff_update_panel_level(sde_enc->cur_master->connector, drm_enc);
+		}
+	}
+#endif
 	/* update txq for any output retire hw-fence (wb-path) */
 	sde_kms = sde_encoder_get_kms(&sde_enc->base);
 	if (!sde_kms) {
@@ -4788,23 +5391,31 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 	if (sde_enc->cur_master)
 		_sde_encoder_update_retire_txq(sde_enc->cur_master, sde_kms);
 
-	/*
-	 * LQ LCM (sapphire): the panel fps command set must follow the
-	 * timing switch; send it at the start of the active region.
-	 */
-	if (display && display->panel && display->panel->panel_initialized) {
-		struct dsi_panel *panel = display->panel;
-		u32 fps = panel->cur_mode->timing.refresh_rate;
-
-		if ((panel->dsi_refresh_flag != 120 && fps != panel->dsi_refresh_flag) ||
-				(panel->dsi_refresh_flag == 120 && fps != 120)) {
-			sde_encoder_hight_wait_for_active(drm_enc);
-			dsi_set_panel_fps_cmd(panel, panel->cur_mode);
-		}
+#ifdef OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT
+	if (oplus_ofp_is_supported()) {
+		oplus_ofp_lhbm_backlight_update(sde_enc, NULL, NULL);
+		oplus_ofp_hbm_handle(sde_enc);
+		oplus_ofp_aod_off_backlight_recovery(sde_enc);
+		oplus_ofp_ultra_low_power_aod_update(sde_enc);
 	}
+#endif /* OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT */
+
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+	oplus_adfr_sa_handle(sde_enc);
+	oplus_adfr_idle_mode_handle(sde_enc, false);
+	oplus_adfr_fakeframe_handle(sde_enc);
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
+
+#ifdef OPLUS_FEATURE_DISPLAY_HIGH_PRECISION
+	oplus_adfr_high_precision_handle(sde_enc);
+#endif /* OPLUS_FEATURE_DISPLAY_HIGH_PRECISION */
 
 	/* All phys encs are ready to go, trigger the kickoff */
 	_sde_encoder_kickoff_phys(sde_enc, config_changed);
+
+#ifdef OPLUS_FEATURE_DISPLAY
+	oplus_display_panel_set_demua();
+#endif
 
 	/* allow phys encs to handle any post-kickoff business */
 	for (i = 0; i < sde_enc->num_phys_encs; i++) {
@@ -4816,6 +5427,21 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 	if (sde_enc->autorefresh_solver_disable &&
 			!_sde_encoder_is_autorefresh_enabled(sde_enc))
 		_sde_encoder_update_rsc_client(drm_enc, true);
+
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+	if (iris_is_chip_supported() || iris_is_softiris_supported()) {
+		if (sde_enc->cur_master && sde_enc->cur_master->connector && (iris_backlight_update > 0)) {
+			sde_encoder_post_kickoff_update_panel_level(
+					sde_enc->cur_master->connector);
+		}
+	}
+	iris_sde_encoder_sync_panel_brightness(sde_enc->num_phys_encs,
+			sde_enc->phys_encs[0]);
+#endif
+
+#ifdef OPLUS_FEATURE_DISPLAY
+	oplus_sync_panel_brightness_video(drm_enc);
+#endif /* OPLUS_FEATURE_DISPLAY */
 
 	SDE_ATRACE_END("encoder_kickoff");
 }
@@ -5027,6 +5653,10 @@ int sde_encoder_prepare_commit(struct drm_encoder *drm_enc)
 				      sde_enc->cur_master->connector->base.id,
 				      rc);
 	}
+
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+	oplus_adfr_fakeframe_check(sde_enc);
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
 
 	return ret;
 }
@@ -5583,6 +6213,10 @@ static const struct drm_encoder_funcs sde_encoder_funcs = {
 		.early_unregister = sde_encoder_early_unregister,
 };
 
+#if defined(CONFIG_PXLW_IRIS)
+static void sde_encoder_disable_autorefresh_work_handler(struct kthread_work *work);
+#endif
+
 struct drm_encoder *sde_encoder_init(struct drm_device *dev, struct msm_display_info *disp_info)
 {
 	struct msm_drm_private *priv = dev->dev_private;
@@ -5663,6 +6297,11 @@ struct drm_encoder *sde_encoder_init(struct drm_device *dev, struct msm_display_
 	kthread_init_work(&sde_enc->esd_trigger_work,
 			sde_encoder_esd_trigger_work_handler);
 
+#if defined(CONFIG_PXLW_IRIS)
+	if (iris_is_chip_supported())
+		kthread_init_work(&sde_enc->disable_autorefresh_work,
+				sde_encoder_disable_autorefresh_work_handler);
+#endif
 	memcpy(&sde_enc->disp_info, disp_info, sizeof(*disp_info));
 
 	SDE_DEBUG_ENC(sde_enc, "created\n");
@@ -5729,6 +6368,10 @@ int sde_encoder_wait_for_event(struct drm_encoder *drm_enc,
 			}
 		}
 	}
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+	iris_sde_encoder_wait_for_event(sde_enc->num_phys_encs,
+			sde_enc->phys_encs[0], event);
+#endif
 
 	return ret;
 }
@@ -6130,6 +6773,16 @@ void sde_encoder_enable_recovery_event(struct drm_encoder *encoder)
 	sde_enc->recovery_events_enabled = true;
 }
 
+bool sde_encoder_is_disabled(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc;
+	struct sde_encoder_phys *phys;
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	phys = sde_enc->phys_encs[0];
+	return (phys->enable_state == SDE_ENC_DISABLED);
+}
+
 bool sde_encoder_needs_dsc_disable(struct drm_encoder *drm_enc)
 {
 	struct sde_kms *sde_kms;
@@ -6200,6 +6853,272 @@ void sde_encoder_add_data_to_minidump_va(struct drm_encoder *drm_enc)
 			phys_enc->ops.add_to_minidump(phys_enc);
 	}
 }
+
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+void sde_encoder_rc_lock(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc;
+
+	if (!drm_enc || !drm_enc->dev || !drm_enc->dev->dev_private) {
+		SDE_ERROR("invalid encoder\n");
+		return;
+	}
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	mutex_lock(&sde_enc->rc_lock);
+}
+
+void sde_encoder_rc_unlock(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc;
+
+	if (!drm_enc || !drm_enc->dev || !drm_enc->dev->dev_private) {
+		SDE_ERROR("invalid encoder\n");
+		return;
+	}
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	mutex_unlock(&sde_enc->rc_lock);
+}
+
+void sde_encoder_disable_autorefresh_handler(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc;
+	struct msm_drm_private *priv;
+	struct msm_drm_thread *event_thread;
+
+	if (!drm_enc || !drm_enc->dev || !drm_enc->dev->dev_private) {
+		SDE_ERROR("invalid encoder parameters\n");
+		return;
+	}
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	priv = drm_enc->dev->dev_private;
+	if (!sde_enc->crtc) {
+		SDE_ERROR("invalid crtc");
+		return;
+	}
+
+	if (sde_enc->crtc->index >= ARRAY_SIZE(priv->event_thread)) {
+		SDE_ERROR("invalid crtc index:%u\n",
+				sde_enc->crtc->index);
+		return;
+	}
+	event_thread = &priv->event_thread[sde_enc->crtc->index];
+	if (!event_thread) {
+		SDE_ERROR("event_thread not found for crtc:%d\n",
+				sde_enc->crtc->index);
+		return;
+	}
+
+	kthread_queue_work(&event_thread->worker,
+				&sde_enc->disable_autorefresh_work);
+}
+
+static void sde_encoder_disable_autorefresh_work_handler(struct kthread_work *work)
+{
+	iris_inc_osd_irq_cnt();
+}
+
+#ifndef OPLUS_FEATURE_DISPLAY
+bool sde_encoder_is_disabled(struct drm_encoder *drm_enc)
+{
+	struct sde_encoder_virt *sde_enc;
+	struct sde_encoder_phys *phys;
+
+	sde_enc = to_sde_encoder_virt(drm_enc);
+	phys = sde_enc->phys_encs[0];
+	return (phys->enable_state == SDE_ENC_DISABLED);
+}
+#endif /* OPLUS_FEATURE_DISPLAY */
+void sde_encoder_wait_vblack(struct drm_connector *connector, struct drm_encoder *drm_enc, int wait_num)
+{
+	struct sde_connector *c_conn;
+	struct sde_connector_state *c_state;
+	bool panel_bl_dirty;
+	int wait_vsync_flag;
+	unsigned long flags;
+	u32 fps;
+	struct sde_connector_sync_data sync_data;
+
+	if (!iris_is_chip_supported() && !iris_is_softiris_supported())
+		return;
+
+	if (!drm_enc || !drm_enc->crtc) {
+		SDE_ERROR("Invalid encoder\n");
+		return;
+	}
+
+	if (!connector) {
+		SDE_ERROR("Invalid connector\n");
+		return;
+	}
+
+	c_conn = to_sde_connector(connector);
+	c_state = to_sde_connector_state(connector->state);
+	if (!c_conn->display) {
+		SDE_ERROR("Invalid connnector display\n");
+		return;
+	}
+
+	spin_lock_irqsave(&c_conn->bl_spinlock, flags);
+	memcpy(&sync_data, &c_conn->sync_data[c_conn->bl_rd_index], sizeof(sync_data));
+	spin_unlock_irqrestore(&c_conn->bl_spinlock, flags);
+
+	panel_bl_dirty = sync_data.panel_bl_dirty;
+	wait_vsync_flag = sync_data.wait_vsync_flag;
+
+	if (wait_vsync_flag > 0) {
+		if (panel_bl_dirty) {
+			/* wait wait_num times TE to make sure set backlight in frame start */
+			while (wait_num) {
+				sde_encoder_wait_for_event(drm_enc, MSM_ENC_VBLANK);
+				wait_num--;
+			}
+		}
+		fps = sde_encoder_get_fps(drm_enc);
+		if (fps < 75)
+			usleep_range(DELAY_LOW_FPS_TIMEOUT_US, DELAY_LOW_FPS_TIMEOUT_US + 10);
+		else if (fps > 75 && fps < 100)
+			usleep_range(DELAY_MEDIUM_FPS_TIMEOUT_US, DELAY_MEDIUM_FPS_TIMEOUT_US + 10);
+		else
+			usleep_range(DELAY_HIGHT_FPS_TIMEOUT_US, DELAY_HIGHT_FPS_TIMEOUT_US + 10);
+	}
+}
+
+void sde_encoder_pre_kickoff_update_panel_level(struct drm_connector *connector,  struct drm_encoder *drm_enc)
+{
+	struct sde_connector *c_conn;
+	struct sde_connector_state *c_state;
+	unsigned long flags;
+	int wait_vsync_flag;
+	struct sde_connector_sync_data sync_data;
+
+	if (!iris_is_chip_supported() && !iris_is_softiris_supported())
+		return;
+
+	if (!drm_enc || !drm_enc->crtc) {
+		SDE_ERROR("Invalid encoder\n");
+		return;
+	}
+
+	if (!connector) {
+		SDE_ERROR("Invalid connector\n");
+		return;
+	}
+
+
+	c_conn = to_sde_connector(connector);
+	c_state = to_sde_connector_state(connector->state);
+	if (!c_conn->display) {
+		SDE_ERROR("Invalid connnector display\n");
+		return;
+	}
+
+	spin_lock_irqsave(&c_conn->bl_spinlock, flags);
+	memcpy(&sync_data, &c_conn->sync_data[c_conn->bl_rd_index], sizeof(sync_data));
+	spin_unlock_irqrestore(&c_conn->bl_spinlock, flags);
+
+	wait_vsync_flag = sync_data.wait_vsync_flag;
+	if (wait_vsync_flag > 1)
+		sde_encoder_update_panel_level(connector, drm_enc);
+}
+
+void sde_encoder_post_kickoff_update_panel_level(struct drm_connector *connector)
+{
+	struct sde_connector *c_conn;
+	struct sde_connector_state *c_state;
+	unsigned long flags;
+	int wait_vsync_flag;
+	bool panel_bl_dirty;
+	struct sde_connector_sync_data sync_data;
+
+	if (!iris_is_chip_supported() && !iris_is_softiris_supported())
+		return;
+
+	if (!connector) {
+		SDE_ERROR("Invalid connector\n");
+		return;
+	}
+
+	c_conn = to_sde_connector(connector);
+	c_state = to_sde_connector_state(connector->state);
+	if (!c_conn->display) {
+		SDE_ERROR("Invalid connnector display\n");
+		return;
+	}
+
+	spin_lock_irqsave(&c_conn->bl_spinlock, flags);
+	memcpy(&sync_data, &c_conn->sync_data[c_conn->bl_rd_index], sizeof(sync_data));
+	spin_unlock_irqrestore(&c_conn->bl_spinlock, flags);
+
+	panel_bl_dirty = sync_data.panel_bl_dirty;
+	wait_vsync_flag = sync_data.wait_vsync_flag;
+
+	if (wait_vsync_flag == 0 || wait_vsync_flag == 1) {
+		if (panel_bl_dirty) {
+			sde_connector_update_panel_level(c_conn);
+
+			spin_lock_irqsave(&c_conn->bl_spinlock, flags);
+			memset(&c_conn->sync_data[c_conn->bl_rd_index], 0, sizeof(sync_data));
+			c_conn->bl_rd_index = (c_conn->bl_rd_index + 1) % SDE_CONNECTOR_SYNC_DATA_NUM;
+			spin_unlock_irqrestore(&c_conn->bl_spinlock, flags);
+		}
+	}
+}
+
+void sde_encoder_update_panel_level(struct drm_connector *connector,  struct drm_encoder *drm_enc)
+{
+	struct sde_connector *c_conn;
+	struct sde_connector_state *c_state;
+	unsigned long flags;
+	int wait_vsync_flag;
+	bool panel_bl_dirty;
+	struct sde_connector_sync_data sync_data;
+
+	if (!iris_is_chip_supported() && !iris_is_softiris_supported())
+		return;
+
+	if (!drm_enc || !drm_enc->crtc) {
+		SDE_ERROR("Invalid encoder\n");
+		return;
+	}
+
+	if (!connector) {
+		SDE_ERROR("Invalid connector\n");
+		return;
+	}
+
+	c_conn = to_sde_connector(connector);
+	c_state = to_sde_connector_state(connector->state);
+	if (!c_conn->display) {
+		SDE_ERROR("Invalid connnector display\n");
+		return;
+	}
+
+	spin_lock_irqsave(&c_conn->bl_spinlock, flags);
+	memcpy(&sync_data, &c_conn->sync_data[c_conn->bl_rd_index], sizeof(sync_data));
+	spin_unlock_irqrestore(&c_conn->bl_spinlock, flags);
+
+	panel_bl_dirty = sync_data.panel_bl_dirty;
+	wait_vsync_flag = sync_data.wait_vsync_flag;
+
+	if (panel_bl_dirty) {
+		sde_connector_update_panel_level(c_conn);
+		if (wait_vsync_flag > 1 && wait_vsync_flag < 8) {
+			int cnt = wait_vsync_flag - 1;
+
+			while (cnt) {
+				sde_encoder_wait_vblack(connector, drm_enc, cnt);
+				cnt--;
+			}
+		}
+
+		spin_lock_irqsave(&c_conn->bl_spinlock, flags);
+		memset(&c_conn->sync_data[c_conn->bl_rd_index], 0, sizeof(sync_data));
+		c_conn->bl_rd_index = (c_conn->bl_rd_index + 1) % SDE_CONNECTOR_SYNC_DATA_NUM;
+		spin_unlock_irqrestore(&c_conn->bl_spinlock, flags);
+	}
+}
+#endif	// CONFIG_PXLW_IRIS
 
 void sde_encoder_misr_sign_event_notify(struct drm_encoder *drm_enc)
 {

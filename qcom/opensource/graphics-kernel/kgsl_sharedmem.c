@@ -16,6 +16,8 @@
 #include "kgsl_pool.h"
 #include "kgsl_reclaim.h"
 #include "kgsl_sharedmem.h"
+/* 6.18 has no nth_page(): the memmap is contiguous */
+#define __k618_nth_page(page, n) ((page) + (n))
 
 /*
  * The user can set this from debugfs to force failed memory allocations to
@@ -708,14 +710,19 @@ static void _dma_cache_op(struct device *dev, struct page *page,
 
 	switch (op) {
 	case KGSL_CACHE_OP_FLUSH:
+		/*
+		 * Linux 6.18 arm64 arch_sync_dma_for_device() only cleans D-cache
+		 * (ignores DMA_FROM_DEVICE); pair clean + for_cpu invalidate so
+		 * GPU-written cached buffers don't leave stale 64B cache lines.
+		 */
 		dma_sync_sg_for_device(dev, &sgl, 1, DMA_TO_DEVICE);
-		dma_sync_sg_for_device(dev, &sgl, 1, DMA_FROM_DEVICE);
+		dma_sync_sg_for_cpu(dev, &sgl, 1, DMA_FROM_DEVICE);
 		break;
 	case KGSL_CACHE_OP_CLEAN:
 		dma_sync_sg_for_device(dev, &sgl, 1, DMA_TO_DEVICE);
 		break;
 	case KGSL_CACHE_OP_INV:
-		dma_sync_sg_for_device(dev, &sgl, 1, DMA_FROM_DEVICE);
+		dma_sync_sg_for_cpu(dev, &sgl, 1, DMA_FROM_DEVICE);
 		break;
 	}
 }
@@ -940,7 +947,7 @@ void kgsl_get_memory_usage(char *name, size_t name_size, uint64_t memflags)
 	for (i = 0; memtype_attrs[i]; i++) {
 		memtype = container_of(memtype_attrs[i], struct kgsl_memtype, attr);
 		if (memtype->type == type) {
-			strlcpy(name, memtype->attr.name, name_size);
+			strscpy(name, memtype->attr.name, name_size);
 			return;
 		}
 	}
@@ -984,6 +991,9 @@ static void _kgsl_contiguous_free(struct kgsl_memdesc *memdesc)
 static void kgsl_contiguous_free(struct kgsl_memdesc *memdesc)
 {
 	if (!memdesc->hostptr)
+		return;
+
+	if (memdesc->priv & KGSL_MEMDESC_MAPPED)
 		return;
 
 	atomic_long_sub(memdesc->size, &kgsl_driver.stats.coherent);
@@ -1091,6 +1101,7 @@ void kgsl_page_sync_for_device(struct device *dev, struct page *page,
 	sg_dma_address(&sg) = page_to_phys(page);
 
 	dma_sync_sg_for_device(dev, &sg, 1, DMA_BIDIRECTIONAL);
+	dma_sync_sg_for_cpu(dev, &sg, 1, DMA_FROM_DEVICE);
 }
 
 void kgsl_zero_page(struct page *p, unsigned int order,
@@ -1099,7 +1110,7 @@ void kgsl_zero_page(struct page *p, unsigned int order,
 	int i;
 
 	for (i = 0; i < (1 << order); i++) {
-		struct page *page = nth_page(p, i);
+		struct page *page = __k618_nth_page(p, i);
 
 		clear_highpage(page);
 	}
@@ -1131,6 +1142,7 @@ static int _kgsl_alloc_pages(struct kgsl_memdesc *memdesc,
 	struct page **local = kvcalloc(npages, sizeof(*local), GFP_KERNEL);
 	u32 page_size, align;
 	u64 len = size;
+	bool memwq_flush_done = false;
 
 	if (!local)
 		return -ENOMEM;
@@ -1154,6 +1166,13 @@ static int _kgsl_alloc_pages(struct kgsl_memdesc *memdesc,
 			continue;
 		else if (ret <= 0) {
 			int i;
+
+			/* if OOM, retry once after flushing lockless_workqueue */
+			if (ret == -ENOMEM && !memwq_flush_done) {
+				flush_workqueue(kgsl_driver.lockless_workqueue);
+				memwq_flush_done = true;
+				continue;
+			}
 
 			for (i = 0; i < count; ) {
 				int n = 1 << compound_order(local[i]);
@@ -1190,6 +1209,9 @@ static void kgsl_free_pages(struct kgsl_memdesc *memdesc)
 	kgsl_paged_unmap_kernel(memdesc);
 	WARN_ON(memdesc->hostptr);
 
+	if (memdesc->priv & KGSL_MEMDESC_MAPPED)
+		return;
+
 	atomic_long_sub(memdesc->size, &kgsl_driver.stats.page_alloc);
 
 	_kgsl_free_pages(memdesc, memdesc->page_count);
@@ -1207,6 +1229,9 @@ static void kgsl_free_system_pages(struct kgsl_memdesc *memdesc)
 
 	kgsl_paged_unmap_kernel(memdesc);
 	WARN_ON(memdesc->hostptr);
+
+	if (memdesc->priv & KGSL_MEMDESC_MAPPED)
+		return;
 
 	atomic_long_sub(memdesc->size, &kgsl_driver.stats.page_alloc);
 
@@ -1268,7 +1293,7 @@ static void kgsl_free_pages_from_sgt(struct kgsl_memdesc *memdesc)
 
 		while (j < (sg->length/PAGE_SIZE)) {
 			count = 1 << compound_order(p);
-			next = nth_page(p, count);
+			next = __k618_nth_page(p, count);
 			kgsl_free_page(p);
 
 			p = next;
@@ -1284,7 +1309,12 @@ static void kgsl_free_secure_system_pages(struct kgsl_memdesc *memdesc)
 {
 	int i;
 	struct scatterlist *sg;
-	int ret = kgsl_unlock_sgt(memdesc->sgt);
+	int ret;
+
+	if (memdesc->priv & KGSL_MEMDESC_MAPPED)
+		return;
+
+	ret = kgsl_unlock_sgt(memdesc->sgt);
 
 	if (ret) {
 		/*
@@ -1314,8 +1344,12 @@ static void kgsl_free_secure_system_pages(struct kgsl_memdesc *memdesc)
 
 static void kgsl_free_secure_pages(struct kgsl_memdesc *memdesc)
 {
-	int ret = kgsl_unlock_sgt(memdesc->sgt);
+	int ret;
 
+	if (memdesc->priv & KGSL_MEMDESC_MAPPED)
+		return;
+
+	ret = kgsl_unlock_sgt(memdesc->sgt);
 	if (ret) {
 		/*
 		 * Unlock of the secure buffer failed. This buffer will
@@ -1456,6 +1490,7 @@ static int kgsl_system_alloc_pages(u64 size, struct page ***pages,
 		sg_dma_address(&sg) = page_to_phys(local[i]);
 
 		dma_sync_sg_for_device(dev, &sg, 1, DMA_BIDIRECTIONAL);
+		dma_sync_sg_for_cpu(dev, &sg, 1, DMA_FROM_DEVICE);
 	}
 
 	*pages = local;

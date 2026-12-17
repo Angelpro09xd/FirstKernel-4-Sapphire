@@ -2579,6 +2579,9 @@ static void wmi_process_control_rx(struct wmi_unified *wmi_handle,
 	} else if (exec_ctx == WMI_RX_TASKLET_CTX) {
 		wmi_process_fw_event(wmi_handle, evt_buf);
 	} else if (exec_ctx == WMI_RX_SERIALIZER_CTX) {
+		/* k618: Wi-Fi 1 -- when the roam sync reaches the host, for the early peer maps */
+		if (id == wmi_handle->wmi_events[wmi_roam_synch_event_id])
+			wmi_err("k618: WMI roam sync event in, to the scheduler thread");
 		wmi_process_fw_event_sched_thread_ctx(wmi_handle, evt_buf);
 	} else if (exec_ctx == WMI_RX_DIAG_WORK_CTX) {
 		wmi_process_rx_diag_event_worker_thread_ctx(wmi_handle,

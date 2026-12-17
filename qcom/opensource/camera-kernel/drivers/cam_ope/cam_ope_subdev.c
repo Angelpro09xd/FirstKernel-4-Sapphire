@@ -168,7 +168,7 @@ static int cam_ope_subdev_probe(struct platform_device *pdev)
 
 	node = (struct cam_node *) g_ope_dev.sd.token;
 
-	hw_mgr_intf = kzalloc(sizeof(*hw_mgr_intf), GFP_KERNEL);
+	hw_mgr_intf = kvzalloc(sizeof(*hw_mgr_intf), GFP_KERNEL);
 	if (!hw_mgr_intf) {
 		rc = -EINVAL;
 		goto hw_alloc_fail;
@@ -212,13 +212,13 @@ ctx_fail:
 	for (--i; i >= 0; i--)
 		cam_ope_context_deinit(&g_ope_dev.ctx_ope[i]);
 hw_init_fail:
-	kfree(hw_mgr_intf);
+	kvfree(hw_mgr_intf);
 hw_alloc_fail:
 	cam_subdev_remove(&g_ope_dev.sd);
 	return rc;
 }
 
-static int cam_ope_subdev_remove(struct platform_device *pdev)
+static void cam_ope_subdev_remove(struct platform_device *pdev)
 {
 	int i;
 	struct v4l2_subdev *sd;
@@ -226,19 +226,19 @@ static int cam_ope_subdev_remove(struct platform_device *pdev)
 
 	if (!pdev) {
 		CAM_ERR(CAM_OPE, "pdev is NULL");
-		return -ENODEV;
+		return;
 	}
 
 	sd = platform_get_drvdata(pdev);
 	if (!sd) {
 		CAM_ERR(CAM_OPE, "V4l2 subdev is NULL");
-		return -ENODEV;
+		return;
 	}
 
 	subdev = v4l2_get_subdevdata(sd);
 	if (!subdev) {
 		CAM_ERR(CAM_OPE, "cam subdev is NULL");
-		return -ENODEV;
+		return;
 	}
 
 	for (i = 0; i < OPE_CTX_MAX; i++)
@@ -247,7 +247,7 @@ static int cam_ope_subdev_remove(struct platform_device *pdev)
 	cam_subdev_remove(&g_ope_dev.sd);
 	mutex_destroy(&g_ope_dev.ope_lock);
 
-	return 0;
+	return;
 }
 
 static const struct of_device_id cam_ope_dt_match[] = {

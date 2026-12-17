@@ -278,6 +278,132 @@ static struct snd_soc_ops msm_common_be_ops = {
 	.shutdown = msm_common_snd_shutdown,
 };
 
+/*
+ * k618: the speakers. No WSA here (qcom,wsa-max-devs = <0>): two Cirrus Logic CS35L41 on I2C
+ * bus 2, cs35l41@40 "B" and cs35l41@42 "T" (cs35l41_dlkm.ko, upstream driver). Xiaomi's 5.15
+ * machine driver puts both on this back end (its sec_tdm_rx_0 codecs: cs35l41.2-0040 and
+ * cs35l41.2-0042) and leaves TDM-LPAIF-TX-SECONDARY on the stub; it names the I2C devices,
+ * this takes the devicetree nodes. k618_spk_amps=0 keeps the stub codec, as before.
+ */
+static bool k618_spk_amps = true;
+module_param(k618_spk_amps, bool, 0444);
+MODULE_PARM_DESC(k618_spk_amps, "k618: CS35L41 speaker amps on TDM-LPAIF-RX-SECONDARY");
+
+#define K618_TDM_SLOT_WIDTH	32	/* TDM_SLOT_WIDTH_BITS in msm_common.c */
+#define K618_CS35L41_CLKID_SCLK	0	/* CS35L41_CLKID_SCLK, include/sound/cs35l41.h */
+
+/*
+ * The codec side the stock codec driver did by itself: DSP_A, codec as clock consumer, normal
+ * polarity (its set_dai_fmt(0x4004) at every startup), PLL reference = the TDM bit clock
+ * msm_common_snd_hw_params() programs, rate x 32 x qcom,tdm-max-slots (6.144 MHz at 48 kHz),
+ * and 32-bit slots for the S24_LE samples. Which slot each amp takes stays with its
+ * "ASPRX1/ASPTX1 Slot Position" controls (the HAL: T 0, B 1) and the devicetree default.
+ */
+static int k618_spk_amp_hw_params(struct snd_pcm_substream *substream,
+				  struct snd_pcm_hw_params *params)
+{
+	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct msm_common_pdata *common = msm_common_get_pdata(rtd->card);
+	struct snd_soc_dai *codec_dai;
+	unsigned int slots, sclk;
+	int i, ret;
+
+	ret = msm_common_snd_hw_params(substream, params);
+	if (ret)
+		return ret;
+
+	slots = (common && common->tdm_max_slots) ? common->tdm_max_slots : 4;
+	sclk = params_rate(params) * K618_TDM_SLOT_WIDTH * slots;
+
+	for_each_rtd_codec_dais(rtd, i, codec_dai) {
+		ret = snd_soc_dai_set_fmt(codec_dai, SND_SOC_DAIFMT_DSP_A |
+					  SND_SOC_DAIFMT_CBC_CFC | SND_SOC_DAIFMT_NB_NF);
+		if (ret)
+			goto err;
+		/* the slot width only (both masks = the stereo pair, as the back end has) */
+		ret = snd_soc_dai_set_tdm_slot(codec_dai, 0x3, 0x3, slots, K618_TDM_SLOT_WIDTH);
+		if (ret && ret != -ENOTSUPP)
+			goto err;
+		ret = snd_soc_component_set_sysclk(codec_dai->component, K618_CS35L41_CLKID_SCLK,
+						   0, sclk, SND_SOC_CLOCK_IN);
+		if (ret)
+			goto err;
+		/* frame-sync monitor values: the codec has them up to 6.144 MHz and for 12.288 */
+		if (snd_soc_dai_set_sysclk(codec_dai, K618_CS35L41_CLKID_SCLK, sclk,
+					   SND_SOC_CLOCK_IN))
+			dev_dbg(rtd->card->dev, "k618: %s: no FS monitor values for %u Hz\n",
+				codec_dai->name, sclk);
+	}
+
+	return 0;
+err:
+	dev_err(rtd->card->dev, "k618: %s: amp setup failed (SCLK %u Hz): %d\n",
+		codec_dai->name, sclk, ret);
+	return ret;
+}
+
+static const struct snd_soc_ops k618_spk_amp_be_ops = {
+	.hw_params = k618_spk_amp_hw_params,
+	.startup = msm_common_snd_startup,
+	.shutdown = msm_common_snd_shutdown,
+};
+
+/*
+ * Every enabled "cirrus,cs35l41" node becomes a codec of the secondary TDM playback link, in
+ * devicetree order (B @40, T @42 -- the stock order), DAI "cs35l41-pcm" (upstream's name;
+ * the stock matched the legacy one, which equals the I2C device name). Like the stock, the
+ * card then waits for both amps by deferring its probe until cs35l41_dlkm has bound them.
+ */
+/* Device compatibility. */
+static bool k618_amp_ready(struct device_node *np)
+{
+	struct snd_soc_dai_link_component dlc = {
+		.of_node = np,
+		.dai_name = "cs35l41-pcm",
+	};
+
+	return of_device_is_available(np) && snd_soc_find_dai_with_mutex(&dlc);
+}
+
+static void k618_link_spk_amps(struct device *dev, struct snd_soc_card *card)
+{
+	struct snd_soc_dai_link *link = NULL;
+	struct snd_soc_dai_link_component *codecs;
+	struct device_node *np;
+	int i, n = 0;
+
+	if (!k618_spk_amps)
+		return;
+	for (i = 0; i < card->num_links; i++)
+		if (card->dai_link[i].name &&
+		    !strcmp(card->dai_link[i].name, LPASS_BE_SEC_TDM_RX_0))
+			link = &card->dai_link[i];
+	if (!link)
+		return;
+	for_each_compatible_node(np, NULL, "cirrus,cs35l41")
+		if (k618_amp_ready(np))
+			n++;
+	if (!n) {
+		dev_warn(dev, "k618: no CS35L41 bound, %s stays on the stub\n", link->name);
+		return;
+	}
+	codecs = devm_kcalloc(dev, n, sizeof(*codecs), GFP_KERNEL);
+	if (!codecs)
+		return;
+	i = 0;
+	for_each_compatible_node(np, NULL, "cirrus,cs35l41") {
+		if (!k618_amp_ready(np) || i == n)
+			continue;
+		codecs[i].of_node = of_node_get(np);
+		codecs[i].dai_name = "cs35l41-pcm";
+		i++;
+	}
+	link->codecs = codecs;
+	link->num_codecs = i;
+	link->ops = &k618_spk_amp_be_ops;
+	dev_info(dev, "k618: %d CS35L41 speaker amp(s) on %s\n", i, link->name);
+}
+
 static int msm_dmic_event(struct snd_soc_dapm_widget *w,
 			  struct snd_kcontrol *kcontrol, int event)
 {
@@ -504,8 +630,8 @@ static struct snd_soc_dai_link msm_swr_haptics_be_dai_links[] = {
 static struct snd_soc_dai_link ext_disp_be_dai_link[] = {
 	/* DISP PORT BACK END DAI Link */
 	{
-		.name = LPASS_BE_DISPLAY_PORT_RX,
-		.stream_name = LPASS_BE_DISPLAY_PORT_RX,
+		.name = LPASS_BE_DISPLAY_PORT_RX_0,
+		.stream_name = LPASS_BE_DISPLAY_PORT_RX_0,
 		.playback_only = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
@@ -1673,7 +1799,7 @@ static int msm_wcn_init(struct snd_soc_pcm_runtime *rtd)
 {
 	unsigned int rx_ch[WCN_CDC_SLIM_RX_CH_MAX] = {157, 158};
 	unsigned int tx_ch[WCN_CDC_SLIM_TX_CH_MAX]  = {159, 160};
-	struct snd_soc_dai *codec_dai = asoc_rtd_to_codec(rtd, 0);
+	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
     int ret = 0;
 
 	ret = snd_soc_dai_set_channel_map(codec_dai, ARRAY_SIZE(tx_ch),
@@ -1981,6 +2107,7 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		ret = -EINVAL;
 		goto err;
 	}
+	k618_link_spk_amps(&pdev->dev, card);
 
 	match = of_match_node(kalama_asoc_machine_of_match, pdev->dev.of_node);
 	if (!match) {
@@ -2093,7 +2220,11 @@ err:
 	return ret;
 }
 
+#if (KERNEL_VERSION(6, 10, 0) <= LINUX_VERSION_CODE)
+static void msm_asoc_machine_remove(struct platform_device *pdev)
+#else
 static int msm_asoc_machine_remove(struct platform_device *pdev)
+#endif
 {
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
 	struct msm_asoc_mach_data *pdata = NULL;
@@ -2109,7 +2240,9 @@ static int msm_asoc_machine_remove(struct platform_device *pdev)
 	snd_event_master_deregister(&pdev->dev);
 	snd_soc_unregister_card(card);
 
+#if (KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE)
 	return 0;
+#endif
 }
 
 static struct platform_driver kalama_asoc_machine_driver = {

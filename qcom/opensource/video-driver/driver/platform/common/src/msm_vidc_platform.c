@@ -102,9 +102,10 @@ static struct v4l2_ioctl_ops msm_v4l2_ioctl_ops_enc = {
 	.vidioc_dqbuf                   = msm_v4l2_dqbuf,
 	.vidioc_streamon                = msm_v4l2_streamon,
 	.vidioc_streamoff               = msm_v4l2_streamoff,
-	.vidioc_s_ctrl                  = msm_v4l2_s_ctrl,
-	.vidioc_g_ctrl                  = msm_v4l2_g_ctrl,
-	.vidioc_queryctrl               = msm_v4l2_queryctrl,
+	.vidioc_s_ext_ctrls             = msm_v4l2_s_ext_ctrls,
+	.vidioc_g_ext_ctrls             = msm_v4l2_g_ext_ctrls,
+	.vidioc_try_ext_ctrls           = msm_v4l2_try_ext_ctrls,
+	.vidioc_query_ext_ctrl          = msm_v4l2_query_ext_ctrl,
 	.vidioc_querymenu               = msm_v4l2_querymenu,
 	.vidioc_subscribe_event         = msm_v4l2_subscribe_event,
 	.vidioc_unsubscribe_event       = msm_v4l2_unsubscribe_event,
@@ -140,9 +141,10 @@ static struct v4l2_ioctl_ops msm_v4l2_ioctl_ops_dec = {
 	.vidioc_dqbuf                   = msm_v4l2_dqbuf,
 	.vidioc_streamon                = msm_v4l2_streamon,
 	.vidioc_streamoff               = msm_v4l2_streamoff,
-	.vidioc_s_ctrl                  = msm_v4l2_s_ctrl,
-	.vidioc_g_ctrl                  = msm_v4l2_g_ctrl,
-	.vidioc_queryctrl               = msm_v4l2_queryctrl,
+	.vidioc_s_ext_ctrls             = msm_v4l2_s_ext_ctrls,
+	.vidioc_g_ext_ctrls             = msm_v4l2_g_ext_ctrls,
+	.vidioc_try_ext_ctrls           = msm_v4l2_try_ext_ctrls,
+	.vidioc_query_ext_ctrl          = msm_v4l2_query_ext_ctrl,
 	.vidioc_querymenu               = msm_v4l2_querymenu,
 	.vidioc_subscribe_event         = msm_v4l2_subscribe_event,
 	.vidioc_unsubscribe_event       = msm_v4l2_unsubscribe_event,
@@ -153,7 +155,14 @@ static struct v4l2_ctrl_ops msm_v4l2_ctrl_ops = {
 	.s_ctrl                         = msm_v4l2_op_s_ctrl,
 };
 
+/* k618: 5.15 called no wait op; 6.18 wants them (or a queue lock), and these do nothing */
+static void k618_vb2_wait_nop(struct vb2_queue *q)
+{
+}
+
 static struct vb2_ops msm_vb2_ops = {
+	.wait_prepare                   = k618_vb2_wait_nop,
+	.wait_finish                    = k618_vb2_wait_nop,
 	.queue_setup                    = msm_vidc_queue_setup,
 	.start_streaming                = msm_vidc_start_streaming,
 	.buf_queue                      = msm_vidc_buf_queue,

@@ -1283,7 +1283,7 @@ static int msm_pcm_pcie_probe(struct platform_device *pdev)
 		goto err_chrdev_region_alloc;
 	}
 
-	pcie_pkt->audio_pkt_class = class_create(THIS_MODULE, DRV_NAME);
+	pcie_pkt->audio_pkt_class = class_create(DRV_NAME);
 
 	if (IS_ERR(pcie_pkt->audio_pkt_class)) {
 		ret = PTR_ERR(pcie_pkt->audio_pkt_class);
@@ -1300,8 +1300,8 @@ static int msm_pcm_pcie_probe(struct platform_device *pdev)
 		goto err_device_create;
 	}
 
-	strlcpy(pcie_pkt->dev_name, DRV_NAME, 20);
-	strlcpy(pcie_pkt->ch_name, CHANNEL_NAME, 20);
+	strscpy(pcie_pkt->dev_name, DRV_NAME, 20);
+	strscpy(pcie_pkt->ch_name, CHANNEL_NAME, 20);
 	dev_set_name(pcie_pkt->dev, pcie_pkt->dev_name);
 
 	cdev_init(&pcie_pkt->cdev, &msm_pcie_fops);
@@ -1315,16 +1315,13 @@ static int msm_pcm_pcie_probe(struct platform_device *pdev)
 		goto err_cdev_add;
 	}
 
-	hrtimer_init(&(ul_dl_hrt.playback_hrt), CLOCK_BOOTTIME,
-		     HRTIMER_MODE_REL);
+	hrtimer_setup(&(ul_dl_hrt.playback_hrt), NULL, CLOCK_BOOTTIME, HRTIMER_MODE_REL);
 	ul_dl_hrt.playback_hrt.function = msm_pcm_pcie_playback;
 
-	hrtimer_init(&(ul_dl_hrt.capture_hrt), CLOCK_BOOTTIME,
-		     HRTIMER_MODE_REL);
+	hrtimer_setup(&(ul_dl_hrt.capture_hrt), NULL, CLOCK_BOOTTIME, HRTIMER_MODE_REL);
 	ul_dl_hrt.capture_hrt.function = msm_pcm_pcie_capture;
 
-	hrtimer_init(&(ul_dl_hrt.capture_done_hrt), CLOCK_BOOTTIME,
-		     HRTIMER_MODE_REL);
+	hrtimer_setup(&(ul_dl_hrt.capture_done_hrt), NULL, CLOCK_BOOTTIME, HRTIMER_MODE_REL);
 	ul_dl_hrt.capture_done_hrt.function = msm_pcm_pcie_capture_done;
 
 	return ret;

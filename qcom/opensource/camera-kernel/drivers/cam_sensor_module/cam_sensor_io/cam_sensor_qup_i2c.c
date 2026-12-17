@@ -7,7 +7,7 @@
 #include "cam_sensor_i2c.h"
 #include "cam_sensor_io.h"
 
-#define I2C_REG_DATA_MAX       (8*1024)
+#define I2C_REG_DATA_MAX       (35*1024)
 #define I2C_REG_MAX_BUF_SIZE   8
 
 static int32_t cam_qup_i2c_rxdata(
@@ -538,3 +538,61 @@ int32_t cam_qup_i2c_write_continuous_table(struct camera_io_master *client,
 
 	return rc;
 }
+
+#ifdef OPLUS_FEATURE_CAMERA_COMMON
+int32_t cam_qup_i2c_read_smbus(struct i2c_client *client,
+	uint32_t addr, uint32_t *data,
+	enum camera_sensor_i2c_type addr_type,
+	enum camera_sensor_i2c_type data_type)
+{
+	int32_t rc = -EINVAL;
+	rc = i2c_smbus_read_byte_data(client,addr);
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "i2c read failed slave addr 0x%x reg 0x%x",client->addr,addr);
+	} else {
+		*data = (u8) rc;
+		rc = 0;
+	}
+	CAM_DBG(CAM_SENSOR, "i2c slave addr 0x%x reg 0x%x data 0x%x rc %d",client->addr,addr,*data,rc);
+	return rc;
+}
+
+int32_t cam_qup_i2c_write_table_smbus(struct camera_io_master *client,
+	struct cam_sensor_i2c_reg_setting *write_setting)
+{
+	int i;
+	int32_t rc = -EINVAL;
+	struct cam_sensor_i2c_reg_array *reg_setting;
+
+	if (!client || !write_setting)
+		return rc;
+
+	if ((write_setting->addr_type <= CAMERA_SENSOR_I2C_TYPE_INVALID
+		|| write_setting->addr_type >= CAMERA_SENSOR_I2C_TYPE_MAX
+		|| (write_setting->data_type <= CAMERA_SENSOR_I2C_TYPE_INVALID
+		|| write_setting->data_type >= CAMERA_SENSOR_I2C_TYPE_MAX)))
+		return rc;
+
+	reg_setting = write_setting->reg_setting;
+
+	for (i = 0; i < write_setting->size; i++) {
+		CAM_DBG(CAM_SENSOR, "addr 0x%x data 0x%x",
+			reg_setting->reg_addr, reg_setting->reg_data);
+
+		rc = i2c_smbus_write_byte_data(client->client, reg_setting->reg_addr, reg_setting->reg_data);
+		if (rc < 0) {
+			CAM_ERR(CAM_FLASH, "i2c smbus write error slave addr 0x%x reg: 0x%x, data: 0x%x",
+									client->client->addr, reg_setting->reg_addr, reg_setting->reg_data);
+			break;
+		}
+		reg_setting++;
+	}
+
+	if (write_setting->delay > 20)
+		msleep(write_setting->delay);
+	else if (write_setting->delay)
+		usleep_range(write_setting->delay * 1000, (write_setting->delay
+			* 1000) + 1000);
+	return rc;
+}
+#endif

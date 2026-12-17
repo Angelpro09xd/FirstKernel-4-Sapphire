@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
@@ -39,7 +39,13 @@
 #define WCD937X_VERSION_ENTRY_SIZE 32
 #define EAR_RX_PATH_AUX 1
 
+#ifndef OPLUS_ARCH_EXTENDS
+/* add sufficient delay to enumerate wcd tx slave, CR3252303 */
 #define NUM_ATTEMPTS 5
+#else /* OPLUS_ARCH_EXTENDS */
+#define NUM_ATTEMPTS 20
+#endif /* OPLUS_ARCH_EXTENDS */
+
 
 #define WCD937X_RATES (SNDRV_PCM_RATE_8000 | SNDRV_PCM_RATE_16000 |\
 			SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_48000 |\
@@ -63,6 +69,8 @@ enum {
 	HPH_COMP_DELAY,
 	HPH_PA_DELAY,
 	AMIC2_BCS_ENABLE,
+        WCD_HPHL_EN,
+        WCD_EAR_EN,
 };
 
 static const DECLARE_TLV_DB_SCALE(line_gain, 0, 7, 1);
@@ -107,8 +115,7 @@ static struct regmap_irq_chip wcd937x_regmap_irq_chip = {
 //#if IS_ENABLED(CONFIG_AUDIO_QGKI)
 	.clear_ack = 1,
 //#endif
-	.mask_writeonly = 1,
-	.type_base = WCD937X_DIGITAL_INTR_LEVEL_0,
+	/* k618: mask_writeonly / type_base not in 6.18 regmap */
 	.runtime_pm = false,
 	.handle_post_irq = wcd937x_handle_post_irq,
 	.irq_drv_data = NULL,
@@ -142,11 +149,6 @@ static int wcd937x_handle_post_irq(void *data)
 {
 	struct wcd937x_priv *wcd937x = data;
 	u32 status1 = 0, status2 = 0, status3 = 0;
-
-	/* Clear the ACK registers. Temporary workaround.*/
-	regmap_write(wcd937x->regmap, WCD937X_DIGITAL_INTR_CLEAR_0, 0x0);
-	regmap_write(wcd937x->regmap, WCD937X_DIGITAL_INTR_CLEAR_1, 0x0);
-	regmap_write(wcd937x->regmap, WCD937X_DIGITAL_INTR_CLEAR_2, 0x0);
 
 	regmap_read(wcd937x->regmap, WCD937X_DIGITAL_INTR_STATUS_0, &status1);
 	regmap_read(wcd937x->regmap, WCD937X_DIGITAL_INTR_STATUS_1, &status2);
@@ -192,21 +194,20 @@ static int wcd937x_init_reg(struct snd_soc_component *component)
 	snd_soc_component_update_bits(component,
 				WCD937X_HPH_SURGE_HPHLR_SURGE_EN,
 				0xFF, 0xD9);
-	snd_soc_component_update_bits(component,
-				WCD937X_ANA_EAR,
-				0x40, 0x40);//open OCP
 	snd_soc_component_update_bits(component, WCD937X_MICB1_TEST_CTL_1,
 				0xFF, 0xFA);
 	snd_soc_component_update_bits(component, WCD937X_MICB2_TEST_CTL_1,
 				0xFF, 0xFA);
 	snd_soc_component_update_bits(component, WCD937X_MICB3_TEST_CTL_1,
 				0xFF, 0xFA);
+#ifdef OPLUS_ARCH_EXTENDS
 	snd_soc_component_update_bits(component, WCD937X_MICB1_TEST_CTL_2,
-				      0x38, 0x00);
+				0x38, 0x00);
 	snd_soc_component_update_bits(component, WCD937X_MICB2_TEST_CTL_2,
-				      0x38, 0x00);
+				0x38, 0x00);
 	snd_soc_component_update_bits(component, WCD937X_MICB3_TEST_CTL_2,
-				      0x38, 0x00);
+				0x38, 0x00);
+#endif /* OPLUS_ARCH_EXTENDS */
 	/* Set Bandgap Fine Adjustment to +5mV for Tanggu SMIC part */
 	if (snd_soc_component_read(component, WCD937X_DIGITAL_EFUSE_REG_16)
 	    == 0x01) {
@@ -397,6 +398,10 @@ static int wcd937x_parse_port_mapping(struct device *dev,
 
 	for (i = 0; i < map_length; i++) {
 		port_num = dt_array[NUM_SWRS_DT_PARAMS * i];
+		if (port_num >= MAX_PORT || ch_iter >= MAX_CH_PER_PORT) {
+			dev_err(dev, "%s: Invalid port or channel number\n", __func__);
+			goto err_pdata_fail;
+		}
 		slave_port_type = dt_array[NUM_SWRS_DT_PARAMS * i + 1];
 		ch_mask = dt_array[NUM_SWRS_DT_PARAMS * i + 2];
 		ch_rate = dt_array[NUM_SWRS_DT_PARAMS * i + 3];
@@ -960,6 +965,7 @@ static int wcd937x_codec_enable_hphl_pa(struct snd_soc_dapm_widget *w,
 		set_bit(HPH_PA_DELAY, &wcd937x->status_mask);
 		snd_soc_component_update_bits(component,
 				WCD937X_DIGITAL_PDM_WD_CTL0, 0x17, 0x13);
+		set_bit(WCD_HPHL_EN, &wcd937x->status_mask);
 		break;
 	case SND_SOC_DAPM_POST_PMU:
 		/*
@@ -990,12 +996,14 @@ static int wcd937x_codec_enable_hphl_pa(struct snd_soc_dapm_widget *w,
 				WCD937X_IRQ_HPHL_PDM_WD_INT);
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
-		wcd_disable_irq(&wcd937x->irq_info,
+		if (!test_bit(WCD_EAR_EN, &wcd937x->status_mask)) {
+			wcd_disable_irq(&wcd937x->irq_info,
 				WCD937X_IRQ_HPHL_PDM_WD_INT);
-		if (wcd937x->update_wcd_event)
-			wcd937x->update_wcd_event(wcd937x->handle,
+			if (wcd937x->update_wcd_event)
+				wcd937x->update_wcd_event(wcd937x->handle,
 						SLV_BOLERO_EVT_RX_MUTE,
 						(WCD_RX1 << 0x10 | 0x1));
+		}
 		blocking_notifier_call_chain(&wcd937x->mbhc->notifier,
 					     WCD_EVENT_PRE_HPHL_PA_OFF,
 					     &wcd937x->mbhc->wcd_mbhc);
@@ -1026,6 +1034,7 @@ static int wcd937x_codec_enable_hphl_pa(struct snd_soc_dapm_widget *w,
 			     WCD_CLSH_EVENT_POST_PA,
 			     WCD_CLSH_STATE_HPHL,
 			     hph_mode);
+		clear_bit(WCD_HPHL_EN, &wcd937x->status_mask);
 		break;
 	};
 	return ret;
@@ -1114,10 +1123,12 @@ static int wcd937x_codec_enable_ear_pa(struct snd_soc_dapm_widget *w,
 			snd_soc_component_update_bits(component,
 					WCD937X_DIGITAL_PDM_WD_CTL2,
 					0x05, 0x05);
-		else
+		else {
 			snd_soc_component_update_bits(component,
 					WCD937X_DIGITAL_PDM_WD_CTL0,
 					0x17, 0x13);
+			set_bit(WCD_EAR_EN, &wcd937x->status_mask);
+		}
 		if (!wcd937x->comp1_enable)
 			snd_soc_component_update_bits(component,
 				WCD937X_ANA_EAR_COMPANDER_CTL, 0x80, 0x80);
@@ -1140,16 +1151,24 @@ static int wcd937x_codec_enable_ear_pa(struct snd_soc_dapm_widget *w,
 					WCD937X_IRQ_HPHL_PDM_WD_INT);
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
-		if (wcd937x->ear_rx_path & EAR_RX_PATH_AUX)
+		if (wcd937x->ear_rx_path & EAR_RX_PATH_AUX) {
 			wcd_disable_irq(&wcd937x->irq_info,
 					WCD937X_IRQ_AUX_PDM_WD_INT);
-		else
-			wcd_disable_irq(&wcd937x->irq_info,
+			if (wcd937x->update_wcd_event)
+				wcd937x->update_wcd_event(wcd937x->handle,
+					SLV_BOLERO_EVT_RX_MUTE,
+					(WCD_RX1 << 0x10 | 0x1));
+		}
+		else {
+			if(!test_bit(WCD_HPHL_EN, &wcd937x->status_mask)) {
+				wcd_disable_irq(&wcd937x->irq_info,
 					WCD937X_IRQ_HPHL_PDM_WD_INT);
-		if (wcd937x->update_wcd_event)
-			wcd937x->update_wcd_event(wcd937x->handle,
+				if (wcd937x->update_wcd_event)
+					wcd937x->update_wcd_event(wcd937x->handle,
 						SLV_BOLERO_EVT_RX_MUTE,
 						(WCD_RX1 << 0x10 | 0x1));
+			}
+		}
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		if (!wcd937x->comp1_enable)
@@ -1166,10 +1185,12 @@ static int wcd937x_codec_enable_ear_pa(struct snd_soc_dapm_widget *w,
 			snd_soc_component_update_bits(component,
 					WCD937X_DIGITAL_PDM_WD_CTL2,
 					0x05, 0x00);
-		else
+		else {
 			snd_soc_component_update_bits(component,
 					WCD937X_DIGITAL_PDM_WD_CTL0,
 					0x17, 0x00);
+			clear_bit(WCD_EAR_EN, &wcd937x->status_mask);
+		}
 		break;
 	};
 	return ret;
@@ -1219,13 +1240,16 @@ static int wcd937x_enable_rx1(struct snd_soc_dapm_widget *w,
 			wcd937x_rx_connect_port(component, COMP_L, true);
 		break;
 	case SND_SOC_DAPM_POST_PMD:
-		wcd937x_rx_connect_port(component, HPH_L, false);
-		if (wcd937x->comp1_enable)
-			wcd937x_rx_connect_port(component, COMP_L, false);
-		wcd937x_rx_clk_disable(component);
-		snd_soc_component_update_bits(component,
+		if (!test_bit(WCD_HPHL_EN, &wcd937x->status_mask) &&
+			!test_bit(WCD_EAR_EN, &wcd937x->status_mask)) {
+			wcd937x_rx_connect_port(component, HPH_L, false);
+			if (wcd937x->comp1_enable)
+				wcd937x_rx_connect_port(component, COMP_L, false);
+			wcd937x_rx_clk_disable(component);
+			snd_soc_component_update_bits(component,
 				WCD937X_DIGITAL_CDC_DIG_CLK_CTL,
 				0x01, 0x00);
+		}
 		break;
 	};
 	return 0;
@@ -1761,8 +1785,14 @@ static int wcd937x_get_logical_addr(struct swr_device *swr_dev)
 			dev_err(&swr_dev->dev,
 				"%s get devnum %d for dev addr %lx failed\n",
 				__func__, devnum, swr_dev->addr);
+#ifndef OPLUS_ARCH_EXTENDS
+			/* add sufficient delay to enumerate wcd tx slave, CR3252303 */
 			/* retry after 1ms */
 			usleep_range(1000, 1010);
+#else /* OPLUS_ARCH_EXTENDS */
+			/* retry after 4ms */
+			usleep_range(4000, 4010);
+#endif /* OPLUS_ARCH_EXTENDS */
 		}
 	} while (ret && --num_retry);
 	swr_dev->dev_num = devnum;
@@ -1815,6 +1845,11 @@ static int wcd937x_event_notify(struct notifier_block *block,
 	case BOLERO_SLV_EVT_SSR_DOWN:
 		wcd937x->mbhc->wcd_mbhc.deinit_in_progress = true;
 		mbhc = &wcd937x->mbhc->wcd_mbhc;
+		#ifdef OPLUS_ARCH_EXTENDS
+		/* Add for fix headset not correct after ssr */
+		mbhc->plug_before_ssr = mbhc->current_plug;
+		pr_info("%s: mbhc->plug_before_ssr=%d\n", __func__, mbhc->plug_before_ssr);
+		#endif /* OPLUS_ARCH_EXTENDS */
 		wcd937x->usbc_hs_status = get_usbc_hs_status(component,
 						mbhc->mbhc_cfg);
 		wcd937x_mbhc_ssr_down(wcd937x->mbhc, component);
@@ -1829,10 +1864,6 @@ static int wcd937x_event_notify(struct notifier_block *block,
 		wcd937x_init_reg(component);
 		regcache_mark_dirty(wcd937x->regmap);
 		regcache_sync(wcd937x->regmap);
-		/* Enable surge protection */
-		snd_soc_component_update_bits(component,
-				WCD937X_HPH_SURGE_HPHLR_SURGE_EN,
-				0xFF, 0xD9);
 		/* Initialize MBHC module */
 		mbhc = &wcd937x->mbhc->wcd_mbhc;
 		ret = wcd937x_mbhc_post_ssr_init(wcd937x->mbhc, component);
@@ -2017,6 +2048,91 @@ static int wcd937x_tx_ch_pwr_level_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+#ifdef CONFIG_SND_SOC_AW87XXX
+extern int aw87xxx_show_current_profile_index(int dev_index);
+extern int aw87xxx_set_profile(int dev_index, char *profile);
+
+static unsigned int g_wcd937x_aw87xxx_dev0_mode;
+static unsigned int g_wcd937x_aw87xxx_dev1_mode;
+static bool g_wcd937x_aw87xxx_active[2];
+
+static char * const aw_profile[] = {
+	"Music", "Voice", "Voip", "Ringtone", "Ringtone_hs",
+	"Lowpower", "Bypass", "Mmi", "Fm", "Notification",
+	"Receiver", "Off",
+};
+
+#define AW_PROFILE_OFF 11
+
+static const char * const wcd937x_aw87xxx_mode_function[] = {
+	"Music", "Voice", "Voip", "Ringtone", "Ringtone_hs",
+	"Lowpower", "Bypass", "Mmi", "Fm", "Notification",
+	"Receiver", "Off",
+};
+
+static SOC_ENUM_SINGLE_EXT_DECL(wcd937x_aw87xxx_mode, wcd937x_aw87xxx_mode_function);
+
+static int aw87xxx_apply_pa(int dev_index, bool enable, unsigned int mode)
+{
+	unsigned int target = enable ? mode : AW_PROFILE_OFF;
+	int ret;
+
+	if (target >= ARRAY_SIZE(aw_profile))
+		return -EINVAL;
+	ret = aw87xxx_set_profile(dev_index, aw_profile[target]);
+	if (ret < 0)
+		pr_err("%s: dev%d mode:%u failed (%d)\n", __func__, dev_index, target, ret);
+	return ret < 0 ? -EPERM : 0;
+}
+
+static int wcd937x_aw87xxx_dev0_mode_get(struct snd_kcontrol *kcontrol,
+					 struct snd_ctl_elem_value *ucontrol)
+{
+	int current_mode = aw87xxx_show_current_profile_index(0);
+
+	if (current_mode < 0 || current_mode >= ARRAY_SIZE(aw_profile))
+		current_mode = AW_PROFILE_OFF;
+	ucontrol->value.enumerated.item[0] = current_mode;
+	return 0;
+}
+
+static int wcd937x_aw87xxx_dev0_mode_set(struct snd_kcontrol *kcontrol,
+					 struct snd_ctl_elem_value *ucontrol)
+{
+	unsigned int set_mode = ucontrol->value.enumerated.item[0];
+
+	if (set_mode >= ARRAY_SIZE(aw_profile))
+		return -EINVAL;
+	g_wcd937x_aw87xxx_dev0_mode = set_mode;
+	if (g_wcd937x_aw87xxx_active[0])
+		aw87xxx_apply_pa(0, true, g_wcd937x_aw87xxx_dev0_mode);
+	return 0;
+}
+
+static int wcd937x_aw87xxx_dev1_mode_get(struct snd_kcontrol *kcontrol,
+					 struct snd_ctl_elem_value *ucontrol)
+{
+	int current_mode = aw87xxx_show_current_profile_index(1);
+
+	if (current_mode < 0 || current_mode >= ARRAY_SIZE(aw_profile))
+		current_mode = AW_PROFILE_OFF;
+	ucontrol->value.enumerated.item[0] = current_mode;
+	return 0;
+}
+
+static int wcd937x_aw87xxx_dev1_mode_set(struct snd_kcontrol *kcontrol,
+					 struct snd_ctl_elem_value *ucontrol)
+{
+	unsigned int set_mode = ucontrol->value.enumerated.item[0];
+
+	if (set_mode >= ARRAY_SIZE(aw_profile))
+		return -EINVAL;
+	g_wcd937x_aw87xxx_dev1_mode = set_mode;
+	if (g_wcd937x_aw87xxx_active[1])
+		aw87xxx_apply_pa(1, true, g_wcd937x_aw87xxx_dev1_mode);
+	return 0;
+}
+#endif /* CONFIG_SND_SOC_AW87XXX */
 
 static int wcd937x_ear_pa_gain_get(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
@@ -2070,7 +2186,7 @@ static int wcd937x_get_compander(struct snd_kcontrol *kcontrol,
 	bool hphr;
 	struct soc_multi_mixer_control *mc;
 
-	mc = (struct soc_multi_mixer_control *)(kcontrol->private_value);
+	mc = (struct soc_mixer_control *)(kcontrol->private_value);
 	hphr = mc->shift;
 
 	ucontrol->value.integer.value[0] = hphr ? wcd937x->comp2_enable :
@@ -2088,7 +2204,7 @@ static int wcd937x_set_compander(struct snd_kcontrol *kcontrol,
 	bool hphr;
 	struct soc_multi_mixer_control *mc;
 
-	mc = (struct soc_multi_mixer_control *)(kcontrol->private_value);
+	mc = (struct soc_mixer_control *)(kcontrol->private_value);
 	hphr = mc->shift;
 	if (hphr)
 		wcd937x->comp2_enable = value;
@@ -2298,7 +2414,6 @@ static const char * const wcd937x_ear_pa_gain_text[] = {
 	"G_M15_DB", "G_M16P5_DB", "G_M18_DB",
 };
 
-
 static const struct soc_enum rx_hph_mode_mux_enum =
 	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(rx_hph_mode_mux_text),
 			    rx_hph_mode_mux_text);
@@ -2308,235 +2423,6 @@ static SOC_ENUM_SINGLE_EXT_DECL(wcd937x_ear_pa_gain_enum,
 
 static SOC_ENUM_SINGLE_EXT_DECL(wcd937x_tx_ch_pwr_level_enum,
 				wcd937x_tx_ch_pwr_level_text);
-
-#if defined(CONFIG_SND_SOC_AW87XXX) || defined(CONFIG_SND_SOC_FS1815)
-/*
- * Redmi Note 13 4G (sapphire) stereo speakers.
- *
- * Two external speaker amplifiers hang off the WCD9370 AUX and EAR paths:
- *   "AUX EXT SPK" -> amplifier 0 (FourSemi channel mask 0x3)
- *   "EAR EXT SPK" -> amplifier 1 (FourSemi channel mask 0xc)
- * The amplifier part is dual-sourced: Awinic aw87xxx or FourSemi fs1815.
- * aw87xxx_set_profile() returns 0 when an Awinic part handled the request;
- * otherwise the FourSemi driver is driven by scene.
- *
- * Reconstructed from the stock sapphire wcd937x_dlkm.ko.
- */
-extern int aw87xxx_set_profile(int dev_index, char *profile);
-extern int fsm_amp_switch(uint8_t pos_mask, bool on);
-extern int fsm_amp_set_scene(uint8_t pos_mask, int scene);
-
-#define EXT_SPK_MODE_OFF	11
-#define EXT_SPK_MODE_INVARIABLE	12
-#define FSM_POS_DEV_0		0x3
-#define FSM_POS_DEV_1		0xc
-/* modes the FourSemi preset supports: Music Voice Voip Bypass Mmi Receiver */
-#define FSM_MODE_SUPPORTED(m)	((m) < 11 && ((0x4c7 >> (m)) & 1))
-
-static char *aw_profile[] = { "Music", "Voice", "Voip", "Ringtone",
-	"Ringtone_hs", "Lowpower", "Bypass", "Mmi", "Fm", "Notification",
-	"Receiver", "Off" };
-
-/* ext-spk mode -> FourSemi scene, per amplifier (stock tables) */
-static const int fsm_dev_0_scene[11] = {
-	[0] = 0x0, [1] = 0x1, [2] = 0x2, [6] = 0xe, [7] = 0xd, [10] = 0xf,
-};
-static const int fsm_dev_1_scene[11] = {
-	[0] = 0x0, [1] = 0x1, [2] = 0x2, [6] = 0x8, [7] = 0x7, [10] = 0xf,
-};
-
-static unsigned int g_wcd937x_aux_ext_spk_mode = EXT_SPK_MODE_OFF;
-static unsigned int g_wcd937x_ear_ext_spk_mode = EXT_SPK_MODE_OFF;
-
-static int aw87xxx_dev_0_pa(unsigned int mode)
-{
-	int ret;
-
-	pr_info("%s: aw87xxx_dev_0_mode %d\n", __func__, mode);
-	ret = aw87xxx_set_profile(0, aw_profile[mode]);
-	if (ret < 0)
-		pr_err("%s: mode:%d set failed\n", __func__, mode);
-	return ret;
-}
-
-static int aw87xxx_dev_1_pa(unsigned int mode)
-{
-	int ret;
-
-	pr_info("%s: aw87xxx_dev_1_mode %d\n", __func__, mode);
-	ret = aw87xxx_set_profile(1, aw_profile[mode]);
-	if (ret < 0)
-		pr_err("%s: mode:%d set failed\n", __func__, mode);
-	return ret;
-}
-
-static int fsm_dev_0_pa(bool on, unsigned int mode)
-{
-	if (!FSM_MODE_SUPPORTED(mode))
-		pr_err("%s: unsupported %d\n", __func__, mode);
-	if (!FSM_MODE_SUPPORTED(mode) ||
-	    fsm_amp_set_scene(FSM_POS_DEV_0, fsm_dev_0_scene[mode]) < 0)
-		pr_err("%s: mode:%d set failed\n", __func__, mode);
-	return fsm_amp_switch(FSM_POS_DEV_0, on && mode != EXT_SPK_MODE_OFF);
-}
-
-static int fsm_dev_1_pa(bool on, unsigned int mode)
-{
-	if (!FSM_MODE_SUPPORTED(mode))
-		pr_err("%s: unsupported %d\n", __func__, mode);
-	else if (fsm_amp_set_scene(FSM_POS_DEV_1, fsm_dev_1_scene[mode]) < 0)
-		pr_err("%s: mode:%d set failed\n", __func__, mode);
-	return fsm_amp_switch(FSM_POS_DEV_1, on && mode != EXT_SPK_MODE_OFF);
-}
-
-static int aux_ext_spk_event(struct snd_soc_dapm_widget *w,
-			     struct snd_kcontrol *kcontrol, int event)
-{
-	unsigned int mode = g_wcd937x_aux_ext_spk_mode;
-	int ret;
-
-	switch (event) {
-	case SND_SOC_DAPM_POST_PMU:
-		pr_err("%s: power on event %d\n", __func__, event);
-		if (aw87xxx_dev_0_pa(mode) == 0)
-			return 0;
-		return fsm_dev_0_pa(true, mode);
-	case SND_SOC_DAPM_PRE_PMD:
-		pr_err("%s: power off event %d\n", __func__, event);
-		if (aw87xxx_dev_0_pa(EXT_SPK_MODE_OFF) == 0)
-			ret = 0;
-		else
-			ret = fsm_dev_0_pa(false, mode);
-		g_wcd937x_aux_ext_spk_mode = EXT_SPK_MODE_OFF;
-		return ret;
-	default:
-		pr_err("%s: invalid DAPM event %d\n", __func__, event);
-		return -EINVAL;
-	}
-}
-
-static int ear_ext_spk_event(struct snd_soc_dapm_widget *w,
-			     struct snd_kcontrol *kcontrol, int event)
-{
-	unsigned int mode = g_wcd937x_ear_ext_spk_mode;
-	int ret;
-
-	switch (event) {
-	case SND_SOC_DAPM_POST_PMU:
-		pr_err("%s: power on event %d\n", __func__, event);
-		if (aw87xxx_dev_1_pa(mode) == 0)
-			return 0;
-		return fsm_dev_1_pa(true, mode);
-	case SND_SOC_DAPM_PRE_PMD:
-		pr_err("%s: power off event %d\n", __func__, event);
-		if (aw87xxx_dev_1_pa(EXT_SPK_MODE_OFF) == 0)
-			ret = 0;
-		else
-			ret = fsm_dev_1_pa(false, mode);
-		g_wcd937x_ear_ext_spk_mode = EXT_SPK_MODE_OFF;
-		return ret;
-	default:
-		pr_err("%s: invalid DAPM event %d\n", __func__, event);
-		return -EINVAL;
-	}
-}
-
-static int wcd937x_aux_ext_spk_mode_get(struct snd_kcontrol *kcontrol,
-					struct snd_ctl_elem_value *ucontrol)
-{
-	ucontrol->value.integer.value[0] = g_wcd937x_aux_ext_spk_mode;
-	return 0;
-}
-
-static int wcd937x_aux_ext_spk_mode_set(struct snd_kcontrol *kcontrol,
-					struct snd_ctl_elem_value *ucontrol)
-{
-	unsigned int mode = ucontrol->value.integer.value[0];
-	int ret = 0;
-
-	if (mode == EXT_SPK_MODE_INVARIABLE)
-		return 0;
-	if (mode > EXT_SPK_MODE_INVARIABLE) {
-		pr_err("%s: Invalid set mode:%d\n", __func__, mode);
-		return -EINVAL;
-	}
-	/* amplifier already running with another mode: switch it live */
-	if (g_wcd937x_aux_ext_spk_mode != EXT_SPK_MODE_OFF &&
-	    g_wcd937x_aux_ext_spk_mode != mode) {
-		pr_err("%s: force update mode:%d\n", __func__, mode);
-		ret = aw87xxx_dev_0_pa(mode);
-		if (ret != 0)
-			ret = fsm_dev_0_pa(true, mode);
-	}
-	g_wcd937x_aux_ext_spk_mode = mode;
-	return ret;
-}
-
-static int wcd937x_ear_ext_spk_mode_get(struct snd_kcontrol *kcontrol,
-					struct snd_ctl_elem_value *ucontrol)
-{
-	ucontrol->value.integer.value[0] = g_wcd937x_ear_ext_spk_mode;
-	return 0;
-}
-
-static int wcd937x_ear_ext_spk_mode_set(struct snd_kcontrol *kcontrol,
-					struct snd_ctl_elem_value *ucontrol)
-{
-	unsigned int mode = ucontrol->value.integer.value[0];
-	int ret = 0;
-
-	if (mode == EXT_SPK_MODE_INVARIABLE)
-		return 0;
-	if (mode > EXT_SPK_MODE_INVARIABLE) {
-		pr_err("%s: Invalid set mode:%d\n", __func__, mode);
-		return -EINVAL;
-	}
-	if (g_wcd937x_ear_ext_spk_mode != EXT_SPK_MODE_OFF &&
-	    g_wcd937x_ear_ext_spk_mode != mode) {
-		pr_err("%s: force update mode:%d\n", __func__, mode);
-		ret = aw87xxx_dev_1_pa(mode);
-		if (ret != 0)
-			ret = fsm_dev_1_pa(true, mode);
-	}
-	g_wcd937x_ear_ext_spk_mode = mode;
-	return ret;
-}
-
-/* AUX path: HP_MODE / NORMAL_MODE */
-static int wcd937x_aux_path_mode_get(struct snd_kcontrol *kcontrol,
-				     struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
-
-	ucontrol->value.integer.value[0] =
-		(snd_soc_component_read(component, WCD937X_DIGITAL_CDC_PATH_MODE) >> 6) & 1;
-	return 0;
-}
-
-static int wcd937x_aux_path_mode_put(struct snd_kcontrol *kcontrol,
-				     struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
-	bool normal = ucontrol->value.integer.value[0] != 0;
-
-	snd_soc_component_update_bits(component, WCD937X_DIGITAL_CDC_PATH_MODE,
-				      0x40, normal << 6);
-	snd_soc_component_update_bits(component, WCD937X_AUX_AUXPA,
-				      0x10, normal << 4);
-	return 0;
-}
-
-static const char * const wcd937x_ext_spk_mode_function[] = { "Music",
-	"Voice", "Voip", "Ringtone", "Ringtone_hs", "Lowpower", "Bypass", "Mmi",
-	"Fm", "Notification", "Receiver", "Off", "Invariable" };
-static SOC_ENUM_SINGLE_EXT_DECL(wcd937x_ext_spk_mode_enum,
-				wcd937x_ext_spk_mode_function);
-
-static const char * const wcd937x_aux_path_mode_text[] = {
-	"HP_MODE", "NORMAL_MODE" };
-static SOC_ENUM_SINGLE_EXT_DECL(wcd937x_aux_path_mode_enum,
-				wcd937x_aux_path_mode_text);
-#endif /* CONFIG_SND_SOC_AW87XXX || CONFIG_SND_SOC_FS1815 */
 
 static const struct snd_kcontrol_new wcd937x_snd_controls[] = {
 	SOC_ENUM_EXT("EAR PA GAIN", wcd937x_ear_pa_gain_enum,
@@ -2582,15 +2468,193 @@ static const struct snd_kcontrol_new wcd937x_snd_controls[] = {
 		wcd937x_tx_ch_pwr_level_get, wcd937x_tx_ch_pwr_level_put),
 	SOC_ENUM_EXT("TX CH3 PWR", wcd937x_tx_ch_pwr_level_enum,
 		wcd937x_tx_ch_pwr_level_get, wcd937x_tx_ch_pwr_level_put),
-#if defined(CONFIG_SND_SOC_AW87XXX) || defined(CONFIG_SND_SOC_FS1815)
-	SOC_ENUM_EXT("AUX EXT SPK MODE", wcd937x_ext_spk_mode_enum,
-		wcd937x_aux_ext_spk_mode_get, wcd937x_aux_ext_spk_mode_set),
-	SOC_ENUM_EXT("EAR EXT SPK MODE", wcd937x_ext_spk_mode_enum,
-		wcd937x_ear_ext_spk_mode_get, wcd937x_ear_ext_spk_mode_set),
-	SOC_ENUM_EXT("AUX PATH Mode", wcd937x_aux_path_mode_enum,
-		wcd937x_aux_path_mode_get, wcd937x_aux_path_mode_put),
-#endif
+#ifdef CONFIG_SND_SOC_AW87XXX
+	SOC_ENUM_EXT("wcd937x_aw87xxx_dev0_mode", wcd937x_aw87xxx_mode,
+		wcd937x_aw87xxx_dev0_mode_get, wcd937x_aw87xxx_dev0_mode_set),
+	SOC_ENUM_EXT("wcd937x_aw87xxx_dev1_mode", wcd937x_aw87xxx_mode,
+		wcd937x_aw87xxx_dev1_mode_get, wcd937x_aw87xxx_dev1_mode_set),
+#endif /* CONFIG_SND_SOC_AW87XXX */
 };
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* add for wcd mic die test */
+const char * const die_crk_det_en_text[] = {"0x80", "0xC0"};
+const u8 det_en[] = {0x80, 0xC0};
+
+const char * const die_crk_det_int1_text[] = {"0xC2", "0x82", "0x42", "0x02"};
+const u8 det_int1[] = {0xC2, 0x82, 0x42, 0x02};
+
+const char * const die_crk_det_out_text[] = {"0x00"};
+
+static SOC_ENUM_SINGLE_EXT_DECL(die_crk_det_en_enum, die_crk_det_en_text);
+static SOC_ENUM_SINGLE_EXT_DECL(die_crk_det_int1_enum, die_crk_det_int1_text);
+static SOC_ENUM_SINGLE_EXT_DECL(die_crk_det_out_enum, die_crk_det_out_text);
+
+static int get_enum_index_from_reg(const u8 reg_array[], u8 array_num, u8 reg)
+{
+	u8 index = 0;
+
+	for (index = 0; index < array_num; index++) {
+		if (reg_array[index] == reg) {
+			return index;
+		}
+	}
+
+	return index;
+}
+
+static int wcd93xx_die_crk_det_en_put(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	u8 ctl_value = 0;
+	int ret = -1;
+	struct snd_soc_component *component = NULL;
+
+	if (!kcontrol) {
+		return -EINVAL;
+	}
+
+	component = snd_soc_kcontrol_component(kcontrol);
+	if (!component)
+		return -EINVAL;
+
+	if (ucontrol->value.enumerated.item[0] < ARRAY_SIZE(det_en)) {
+		ctl_value = det_en[ucontrol->value.enumerated.item[0]];
+		ret = snd_soc_component_update_bits(component,
+			WCD937X_DIE_CRACK_DIE_CRK_DET_EN, 0xFF, ctl_value);
+		dev_dbg(component->dev, "%s: det en update value %4x, return %d \n", __func__,ctl_value, ret);
+
+	} else {
+		dev_err(component->dev,
+			"%s: out of index ,please check your input value \n", __func__);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int wcd93xx_die_crk_det_en_get(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	u32 reg = 0;
+	struct snd_soc_component *component = NULL;
+	struct wcd937x_priv *wcd937x = NULL;
+
+	if (!kcontrol) {
+		return -EINVAL;
+	}
+	component = snd_soc_kcontrol_component(kcontrol);
+
+	if (!component) {
+		return -EINVAL;
+	}
+	wcd937x = snd_soc_component_get_drvdata(component);
+
+	if (!wcd937x || !(wcd937x->regmap)) {
+		return -EINVAL;
+	}
+
+	regmap_read(wcd937x->regmap, WCD937X_DIE_CRACK_DIE_CRK_DET_EN, &reg);
+	dev_dbg(component->dev, "%04x:%04x\n", WCD937X_DIE_CRACK_DIE_CRK_DET_EN, reg);
+
+	ucontrol->value.enumerated.item[0] = get_enum_index_from_reg(det_en, ARRAY_SIZE(det_en), reg);
+
+	return 0;
+}
+
+static int wcd93xx_die_crk_det_int1_put(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	u8 ctl_value = 0;
+	int ret = -1;
+	struct snd_soc_component *component = NULL;
+
+	if (!kcontrol) {
+		return -EINVAL;
+	}
+	component = snd_soc_kcontrol_component(kcontrol);
+	if (!component)
+		return -EINVAL;
+
+	if (ucontrol->value.enumerated.item[0] < ARRAY_SIZE(det_int1)) {
+		ctl_value = det_int1[ucontrol->value.enumerated.item[0]];
+		ret = snd_soc_component_update_bits(component,
+			WCD937X_DIE_CRACK_INT_DIE_CRK_DET_INT1, 0xFF, ctl_value);
+		dev_dbg(component->dev, "%s: det int1 update value %4x, return %d \n", __func__,ctl_value, ret);
+	} else {
+		dev_err(component->dev,
+			"%s: out of index ,please check your input value \n", __func__);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int wcd93xx_die_crk_det_int1_get(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol)
+{
+	u32 reg = 0;
+	struct snd_soc_component *component = NULL;
+	struct wcd937x_priv *wcd937x = NULL;
+
+	if (!kcontrol) {
+		return -EINVAL;
+	}
+	component = snd_soc_kcontrol_component(kcontrol);
+
+	if (!component) {
+		return -EINVAL;
+	}
+	wcd937x = snd_soc_component_get_drvdata(component);
+
+	if (!wcd937x || !(wcd937x->regmap)) {
+		return -EINVAL;
+	}
+
+	regmap_read(wcd937x->regmap, WCD937X_DIE_CRACK_INT_DIE_CRK_DET_INT1, &reg);
+	dev_dbg(component->dev, "%04x:%04x\n", WCD937X_DIE_CRACK_INT_DIE_CRK_DET_INT1, reg);
+
+	ucontrol->value.enumerated.item[0] = get_enum_index_from_reg(det_int1, ARRAY_SIZE(det_int1), reg);
+
+	return 0;
+}
+
+static int wcd93xx_die_crk_det_out_get(struct snd_kcontrol *kcontrol,
+	struct snd_ctl_elem_value *ucontrol )
+{
+	u32 reg = 0;
+	struct snd_soc_component *component = NULL;
+	struct wcd937x_priv *wcd937x = NULL;
+
+	if (!kcontrol) {
+		return -EINVAL;
+	}
+	component = snd_soc_kcontrol_component(kcontrol);
+
+	if (!component) {
+		return -EINVAL;
+	}
+	wcd937x = snd_soc_component_get_drvdata(component);
+
+	if (!wcd937x || !(wcd937x->regmap)) {
+		return -EINVAL;
+	}
+
+	regmap_read(wcd937x->regmap, WCD937X_DIE_CRACK_DIE_CRK_DET_OUT, &reg);
+	dev_dbg(component->dev, "%04x:%04x\n", WCD937X_DIE_CRACK_DIE_CRK_DET_OUT, reg);
+
+	ucontrol->value.enumerated.item[0] = reg;
+
+	return 0;
+}
+
+static const struct snd_kcontrol_new tx_die_crk_det_control[] = {
+	SOC_ENUM_EXT("DIE_CRK_DET_EN", die_crk_det_en_enum, wcd93xx_die_crk_det_en_get, wcd93xx_die_crk_det_en_put),
+	SOC_ENUM_EXT("DIE_CRK_DET_INT1", die_crk_det_int1_enum, wcd93xx_die_crk_det_int1_get, wcd93xx_die_crk_det_int1_put),
+	SOC_ENUM_EXT("DIE_CRK_DET_OUT", die_crk_det_out_enum, wcd93xx_die_crk_det_out_get, NULL),
+};
+#endif
+
 
 static const struct snd_kcontrol_new adc1_switch[] = {
 	SOC_DAPM_SINGLE("Switch", SND_SOC_NOPM, 0, 1, 0)
@@ -2667,7 +2731,45 @@ static const struct snd_kcontrol_new tx_adc2_mux =
 static const struct snd_kcontrol_new rx_rdac3_mux =
 	SOC_DAPM_ENUM("RDAC3_MUX Mux", rdac3_enum);
 
+#ifdef CONFIG_SND_SOC_AW87XXX
+static int aw87xxx_pa_dev_0_event(struct snd_soc_dapm_widget *w,
+				  struct snd_kcontrol *kcontrol, int event)
+{
+	switch (event) {
+	case SND_SOC_DAPM_POST_PMU:
+		g_wcd937x_aw87xxx_active[0] = true;
+		aw87xxx_apply_pa(0, true, g_wcd937x_aw87xxx_dev0_mode);
+		break;
+	case SND_SOC_DAPM_PRE_PMD:
+		g_wcd937x_aw87xxx_active[0] = false;
+		aw87xxx_apply_pa(0, false, g_wcd937x_aw87xxx_dev0_mode);
+		break;
+	default:
+		pr_err("%s: invalid DAPM event %d\n", __func__, event);
+		return -EINVAL;
+	}
+	return 0;
+}
 
+static int aw87xxx_pa_dev_1_event(struct snd_soc_dapm_widget *w,
+				  struct snd_kcontrol *kcontrol, int event)
+{
+	switch (event) {
+	case SND_SOC_DAPM_POST_PMU:
+		g_wcd937x_aw87xxx_active[1] = true;
+		aw87xxx_apply_pa(1, true, g_wcd937x_aw87xxx_dev1_mode);
+		break;
+	case SND_SOC_DAPM_PRE_PMD:
+		g_wcd937x_aw87xxx_active[1] = false;
+		aw87xxx_apply_pa(1, false, g_wcd937x_aw87xxx_dev1_mode);
+		break;
+	default:
+		pr_err("%s: invalid DAPM event %d\n", __func__, event);
+		return -EINVAL;
+	}
+	return 0;
+}
+#endif /* CONFIG_SND_SOC_AW87XXX */
 
 static const struct snd_soc_dapm_widget wcd937x_dapm_widgets[] = {
 
@@ -2821,15 +2923,14 @@ static const struct snd_soc_dapm_widget wcd937x_dapm_widgets[] = {
 				wcd937x_codec_enable_micbias_pullup,
 				SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMU |
 				SND_SOC_DAPM_POST_PMD),
-
-#if defined(CONFIG_SND_SOC_AW87XXX) || defined(CONFIG_SND_SOC_FS1815)
-	SND_SOC_DAPM_OUT_DRV_E("AUX EXT SPK", SND_SOC_NOPM, 0, 0, NULL, 0,
-				aux_ext_spk_event, SND_SOC_DAPM_POST_PMU |
+#ifdef CONFIG_SND_SOC_AW87XXX
+	SND_SOC_DAPM_OUT_DRV_E("AW87XXX_DEV_0", SND_SOC_NOPM, 0, 0, NULL, 0,
+				aw87xxx_pa_dev_0_event, SND_SOC_DAPM_POST_PMU |
 				SND_SOC_DAPM_PRE_PMD),
-	SND_SOC_DAPM_OUT_DRV_E("EAR EXT SPK", SND_SOC_NOPM, 0, 0, NULL, 0,
-				ear_ext_spk_event, SND_SOC_DAPM_POST_PMU |
+	SND_SOC_DAPM_OUT_DRV_E("AW87XXX_DEV_1", SND_SOC_NOPM, 0, 0, NULL, 0,
+				aw87xxx_pa_dev_1_event, SND_SOC_DAPM_POST_PMU |
 				SND_SOC_DAPM_PRE_PMD),
-#endif
+#endif /* CONFIG_SND_SOC_AW87XXX */
 
 };
 
@@ -2945,24 +3046,20 @@ static const struct snd_soc_dapm_route wcd937x_audio_map[] = {
 	{"RDAC4", NULL, "RX3"},
 	{"AUX_RDAC", "Switch", "RDAC4"},
 	{"AUX PGA", NULL, "AUX_RDAC"},
-#if defined(CONFIG_SND_SOC_AW87XXX) || defined(CONFIG_SND_SOC_FS1815)
-	{"AUX EXT SPK", NULL, "AUX PGA"},
-	{"AUX", NULL, "AUX EXT SPK"},
+#ifdef CONFIG_SND_SOC_AW87XXX
+	/* tapas speaker PA aw87xxx@59 has dev_index = 0 and mixer control dev0_mode */
+	{"AW87XXX_DEV_0", NULL, "AUX PGA"},
+	{"AUX", NULL, "AW87XXX_DEV_0"},
 #else
 	{"AUX", NULL, "AUX PGA"},
-#endif
+#endif /* CONFIG_SND_SOC_AW87XXX */
 
 	{"RDAC3_MUX", "RX3", "RX3"},
 	{"RDAC3_MUX", "RX1", "RX1"},
 	{"RDAC3", NULL, "RDAC3_MUX"},
 	{"EAR_RDAC", "Switch", "RDAC3"},
 	{"EAR PGA", NULL, "EAR_RDAC"},
-#if defined(CONFIG_SND_SOC_AW87XXX) || defined(CONFIG_SND_SOC_FS1815)
-	{"EAR EXT SPK", NULL, "EAR PGA"},
-	{"EAR", NULL, "EAR EXT SPK"},
-#else
 	{"EAR", NULL, "EAR PGA"},
-#endif
 };
 
 static const struct snd_soc_dapm_route wcd9375_audio_map[] = {
@@ -3278,6 +3375,20 @@ static int wcd937x_soc_codec_probe(struct snd_soc_component *component)
 		snd_soc_dapm_ignore_suspend(dapm, "ADC3_OUTPUT");
 		snd_soc_dapm_sync(dapm);
 	}
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* add for wcd mic die test */
+	do {
+		ret = snd_soc_add_component_controls(component, tx_die_crk_det_control,
+			ARRAY_SIZE(tx_die_crk_det_control));
+		if (ret < 0) {
+			dev_err(component->dev,
+				"%s: Failed to add snd ctrls for tx die crk det control\n", __func__);
+			goto err_hwdep; // just for test maybe no need go to err
+		}
+	} while(0);
+#endif
+
 	wcd937x->version = WCD937X_VERSION_1_0;
        /* Register event notifier */
 	wcd937x->nblock.notifier_call = wcd937x_event_notify;
@@ -3397,7 +3508,12 @@ static int wcd937x_reset(struct device *dev)
 	if (rc) {
 		dev_err(dev, "%s: wcd sleep state request fail!\n",
 				__func__);
+#ifndef OPLUS_ARCH_EXTENDS
+		/* fix wcd prob err when msm-cdc-pinctrl prob delay,CR3717597 */
 		return rc;
+#else /* OPLUS_ARCH_EXTENDS */
+		return -EPROBE_DEFER;
+#endif /* OPLUS_ARCH_EXTENDS */
 	}
 	/* 20ms sleep required after pulling the reset gpio to LOW */
 	usleep_range(20, 30);
@@ -3406,7 +3522,12 @@ static int wcd937x_reset(struct device *dev)
 	if (rc) {
 		dev_err(dev, "%s: wcd active state request fail!\n",
 				__func__);
+#ifndef OPLUS_ARCH_EXTENDS
+		/* fix wcd prob err when msm-cdc-pinctrl prob delay,CR3717597 */
 		return rc;
+#else /* OPLUS_ARCH_EXTENDS */
+		return -EPROBE_DEFER;
+#endif /* OPLUS_ARCH_EXTENDS */
 	}
 	/* 20ms sleep required after pulling the reset gpio to HIGH */
 	usleep_range(20, 30);
@@ -3630,7 +3751,16 @@ static int wcd937x_bind(struct device *dev)
 		goto err_bind_all;
 	}
 
+#ifndef OPLUS_ARCH_EXTENDS
+	/* fix wcd prob err when msm-cdc-pinctrl prob delay,CR3717597 */
 	wcd937x_reset(dev);
+#else /* OPLUS_ARCH_EXTENDS */
+	ret = wcd937x_reset(dev);
+	if (ret == -EPROBE_DEFER) {
+		dev_err(dev, "%s: wcd reset failed!\n", __func__);
+		goto err_bind_all;
+	}
+#endif /* OPLUS_ARCH_EXTENDS */
 	/*
 	 * Add 5msec delay to provide sufficient time for
 	 * soundwire auto enumeration of slave devices as
@@ -3827,12 +3957,10 @@ static int wcd937x_probe(struct platform_device *pdev)
 					&wcd937x_comp_ops, match);
 }
 
-static int wcd937x_remove(struct platform_device *pdev)
+static void wcd937x_remove(struct platform_device *pdev)
 {
 	component_master_del(&pdev->dev, &wcd937x_comp_ops);
 	dev_set_drvdata(&pdev->dev, NULL);
-
-	return 0;
 }
 
 #ifdef CONFIG_PM_SLEEP

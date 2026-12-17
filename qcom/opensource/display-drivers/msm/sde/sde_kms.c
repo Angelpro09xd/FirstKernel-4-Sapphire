@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2022 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2014-2021, The Linux Foundation. All rights reserved.
  * Copyright (C) 2013 Red Hat
  * Author: Rob Clark <robdclark@gmail.com>
@@ -64,8 +64,20 @@
 #include <linux/gunyah/gh_irq_lend.h>
 #endif
 
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+#include "dsi_iris_api.h"
+#endif
+
 #define CREATE_TRACE_POINTS
 #include "sde_trace.h"
+#ifdef OPLUS_FEATURE_DISPLAY
+#include "../oplus/oplus_display_private_api.h"
+#include "../oplus/oplus_display_interface.h"
+#endif /* OPLUS_FEATURE_DISPLAY */
+
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+#include "../oplus/oplus_adfr.h"
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
 
 /* defines for secure channel call */
 #define MEM_PROTECT_SD_CTRL_SWITCH 0x18
@@ -112,6 +124,10 @@ static const char * const iommu_ports[] = {
  */
 static bool sdecustom = true;
 module_param(sdecustom, bool, 0400);
+
+static bool k618_cont_splash = true;
+module_param(k618_cont_splash, bool, 0400);
+MODULE_PARM_DESC(k618_cont_splash, "take over a display the bootloader left running (0: map its splash memory but power the panel up here, for a fastboot-booted image)");
 MODULE_PARM_DESC(sdecustom, "Enable customizations for sde clients");
 
 static int sde_kms_hw_init(struct msm_kms *kms);
@@ -773,7 +789,8 @@ static int _sde_kms_release_shared_buffer(unsigned int mem_addr,
 	pfn_start = mem_addr >> PAGE_SHIFT;
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
 
-	ret = memblock_free(mem_addr, splash_buffer_size);
+	memblock_free(phys_to_virt(mem_addr), splash_buffer_size);
+	ret = 0;
 	if (ret) {
 		SDE_ERROR("continuous splash memory free failed:%d\n", ret);
 		return ret;
@@ -1215,6 +1232,9 @@ static void sde_kms_prepare_commit(struct msm_kms *kms,
 	rc = pm_runtime_resume_and_get(sde_kms->dev->dev);
 	if (rc < 0) {
 		SDE_ERROR("failed to enable power resources %d\n", rc);
+#ifdef OPLUS_FEATURE_DISPLAY
+		SDE_MM_ERROR("DisplayDriverID@@407$$failed to enable power resources %d\n", rc);
+#endif /* OPLUS_FEATURE_DISPLAY */
 		SDE_EVT32(rc, SDE_EVTLOG_ERROR);
 		goto end;
 	}
@@ -1584,6 +1604,14 @@ static void sde_kms_complete_commit(struct msm_kms *kms,
 	for_each_old_crtc_in_state(old_state, crtc, old_crtc_state, i)
 		_sde_kms_release_splash_resource(sde_kms, crtc);
 
+#ifdef OPLUS_FEATURE_DISPLAY_ADFR
+	for_each_old_connector_in_state(old_state, connector,
+			old_conn_state, i) {
+		oplus_adfr_frame_done_te_source_vsync_switch(connector);
+		oplus_adfr_frame_done_mux_vsync_switch(connector);
+	}
+#endif /* OPLUS_FEATURE_DISPLAY_ADFR */
+
 	SDE_EVT32_VERBOSE(SDE_EVTLOG_FUNC_EXIT);
 	SDE_ATRACE_END("sde_kms_complete_commit");
 }
@@ -1657,7 +1685,7 @@ static void sde_kms_wait_for_commit_done(struct msm_kms *kms,
 	if (!test_bit(SDE_FEATURE_SYS_CACHE_NSE, sde_kms->catalog->features))
 		sde_crtc_static_cache_read_kickoff(crtc);
 
-	SDE_ATRACE_END("sde_ksm_wait_for_commit_done");
+	SDE_ATRACE_END("sde_kms_wait_for_commit_done");
 }
 
 static void sde_kms_prepare_fence(struct msm_kms *kms,
@@ -1808,7 +1836,11 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		.soft_reset   = dsi_display_soft_reset,
 		.pre_kickoff  = dsi_conn_pre_kickoff,
 		.clk_ctrl = dsi_display_clk_ctrl,
+#ifdef OPLUS_FEATURE_DISPLAY
+		.set_power = oplus_display_set_power,
+#else /* OPLUS_FEATURE_DISPLAY */
 		.set_power = dsi_display_set_power,
+#endif /* OPLUS_FEATURE_DISPLAY */
 		.get_mode_info = dsi_conn_get_mode_info,
 		.get_dst_format = dsi_display_get_dst_format,
 		.post_kickoff = dsi_conn_post_kickoff,
@@ -1825,7 +1857,13 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		.set_dyn_bit_clk = dsi_conn_set_dyn_bit_clk,
 		.get_qsync_min_fps = dsi_conn_get_qsync_min_fps,
 		.get_avr_step_req = dsi_display_get_avr_step_req_fps,
+#ifdef OPLUS_FEATURE_DISPLAY
+		/* OPLUS_FEATURE_ADFR, qsync enhance */
+		// enable qsync on/off cmds
+		.prepare_commit = dsi_display_pre_commit,
+#else /* OPLUS_FEATURE_DISPLAY */
 		.prepare_commit = dsi_conn_prepare_commit,
+#endif /* OPLUS_FEATURE_DISPLAY */
 		.set_submode_info = dsi_conn_set_submode_blob_info,
 		.get_num_lm_from_mode = dsi_conn_get_lm_from_mode,
 		.update_transfer_time = dsi_display_update_transfer_time,
@@ -1852,6 +1890,7 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 		.update_transfer_time = NULL,
 	};
 	static const struct sde_connector_ops dp_ops = {
+		.set_info_blob = dp_connnector_set_info_blob,
 		.post_init  = dp_connector_post_init,
 		.detect     = dp_connector_detect,
 		.get_modes  = dp_connector_get_modes,
@@ -2218,6 +2257,16 @@ static int _sde_kms_drm_obj_init(struct sde_kms *sde_kms)
 	/* All CRTCs are compatible with all encoders */
 	for (i = 0; i < priv->num_encoders; i++)
 		priv->encoders[i]->possible_crtcs = (1 << priv->num_crtcs) - 1;
+
+	/* k618: and every encoder may be a clone of every other (concurrent writeback) */
+	{
+		u32 clones = 0;
+
+		for (i = 0; i < priv->num_encoders; i++)
+			clones |= drm_encoder_mask(priv->encoders[i]);
+		for (i = 0; i < priv->num_encoders; i++)
+			priv->encoders[i]->possible_clones = clones;
+	}
 
 	return 0;
 fail:
@@ -3224,6 +3273,8 @@ static int sde_kms_atomic_check(struct msm_kms *kms,
 vm_clean_up:
 	sde_kms_vm_res_release(kms, state);
 end:
+	if (ret && ret != -EDEADLK)
+		pr_err_ratelimited("k618_disp: sde_kms_atomic_check ret=%d\n", ret);
 	SDE_ATRACE_END("atomic_check");
 	return ret;
 }
@@ -3915,7 +3966,7 @@ static int sde_kms_trigger_null_flush(struct msm_kms *kms)
 	return rc;
 }
 
-#ifdef CONFIG_DEEPSLEEP
+#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
 static int _sde_kms_pm_deepsleep_helper(struct sde_kms *sde_kms, bool enter)
 {
 	int i, rc = 0;
@@ -3926,7 +3977,8 @@ static int _sde_kms_pm_deepsleep_helper(struct sde_kms *sde_kms, bool enter)
 		return 0;
 	else {
 
-		SDE_INFO("Deepsleep : enter %d\n", enter);
+		/*Applicable for both deepsleep and hibernation*/
+		SDE_DEBUG("Deepsleep : enter %d\n", enter);
 
 		for (i = 0; i < sde_kms->dsi_display_count; i++) {
 			display = sde_kms->dsi_displays[i];
@@ -3934,10 +3986,10 @@ static int _sde_kms_pm_deepsleep_helper(struct sde_kms *sde_kms, bool enter)
 
 			if (enter) {
 
-				/*During deepsleep, clk_parent are reset at HW
-				 * but sw caching is retained in clk framework. To
-				 * maintain same state. unset parents and restore
-				 * during exit.
+				/* During deepsleep/hibernation, clk_parent are
+				 * reset at HW but sw caching is retained in clk
+				 * framework. To maintain same state. unset parents
+				 * and restore during exit.
 				 */
 
 				if(dsi_display->needs_clk_src_reset)
@@ -4283,6 +4335,9 @@ static const struct msm_kms_funcs kms_funcs = {
 	.trigger_null_flush = sde_kms_trigger_null_flush,
 	.get_mixer_count = sde_kms_get_mixer_count,
 	.get_dsc_count = sde_kms_get_dsc_count,
+#if defined(CONFIG_PXLW_IRIS) || defined(CONFIG_PXLW_SOFT_IRIS)
+	.iris_operate = iris_sde_kms_iris_operate,
+#endif
 };
 
 static int _sde_kms_mmu_destroy(struct sde_kms *sde_kms)
@@ -4932,6 +4987,21 @@ static int _sde_kms_hw_init_blocks(struct sde_kms *sde_kms,
 		goto power_error;
 	}
 
+	/*
+	 * k618: the splash memory is mapped one-to-one by now (mmu init maps it for every display
+	 * the devicetree gives a splash region; the CTL check comes after), so a scan-out the
+	 * bootloader left running keeps reading valid memory. The display itself is not handed
+	 * over: nothing is left for that check to claim, and the panel is powered up here.
+	 */
+	if (!k618_cont_splash) {
+		DRM_INFO("k618: splash memory mapped one-to-one for %d display(s);"
+			 " none handed over, the panel is powered up here\n",
+			 sde_kms->splash_data.num_splash_displays);
+		memset(sde_kms->splash_data.splash_display, 0,
+		       sizeof(sde_kms->splash_data.splash_display));
+		sde_kms->splash_data.num_splash_displays = 0;
+	}
+
 	/* Initialize reg dma block which is a singleton */
 	sde_kms->catalog->dma_cfg.base_off = sde_kms->reg_dma_off;
 	rc = sde_reg_dma_init(sde_kms->reg_dma, sde_kms->catalog,
@@ -5193,7 +5263,7 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 	/*
 	 * Support format modifiers for compression etc.
 	 */
-	dev->mode_config.allow_fb_modifiers = true;
+	
 
 	sde_kms->affinity_notify.notify = sde_kms_irq_affinity_notify;
 	sde_kms->affinity_notify.release = sde_kms_irq_affinity_release;

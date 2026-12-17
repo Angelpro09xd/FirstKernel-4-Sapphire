@@ -46,7 +46,7 @@ static int cam_lrme_hw_dev_util_cdm_acquire(struct cam_lrme_core *lrme_core,
 	}
 
 	memset(&cdm_acquire, 0, sizeof(cdm_acquire));
-	strlcpy(cdm_acquire.identifier, "lrmecdm", sizeof("lrmecdm"));
+	strscpy(cdm_acquire.identifier, "lrmecdm", sizeof("lrmecdm"));
 	cdm_acquire.cell_index = lrme_hw->soc_info.index;
 	cdm_acquire.handle = 0;
 	cdm_acquire.userdata = hw_cdm_info;
@@ -124,8 +124,7 @@ static int cam_lrme_hw_dev_probe(struct platform_device *pdev)
 		lrme_core->work->task.pool[i].payload =
 			&lrme_core->work_data[i];
 
-	match_dev = of_match_device(pdev->dev.driver->of_match_table,
-		&pdev->dev);
+	match_dev = of_match_node(pdev->dev.driver->of_match_table, (pdev)->dev.of_node);
 	if (!match_dev || !match_dev->data) {
 		CAM_ERR(CAM_LRME, "No Of_match data, %pK", match_dev);
 		rc = -EINVAL;

@@ -437,6 +437,7 @@ struct tzdbg {
 	bool is_full_encrypted_tz_logs_enabled;
 	int tz_diag_minor_version;
 	int tz_diag_major_version;
+	struct mutex lock;
 };
 
 struct tzbsp_encr_log_t {
@@ -1149,14 +1150,20 @@ static int _disp_qsee_log_stats(size_t count)
 	static struct tzdbg_log_pos_t log_start = {0};
 	static struct tzdbg_log_pos_v2_t log_start_v2 = {0};
 
-	if (!tzdbg.is_enlarged_buf)
-		return _disp_log_stats(g_qsee_log, &log_start,
+	int ret = 0;
+	mutex_lock(&(tzdbg.lock));
+	if (!tzdbg.is_enlarged_buf) {
+		ret = _disp_log_stats(g_qsee_log, &log_start,
 			QSEE_LOG_BUF_SIZE - sizeof(struct tzdbg_log_pos_t),
 			count, TZDBG_QSEE_LOG);
 
-	return _disp_log_stats_v2(g_qsee_log_v2, &log_start_v2,
+	} else {
+		ret = _disp_log_stats_v2(g_qsee_log_v2, &log_start_v2,
 		QSEE_LOG_BUF_SIZE_V2 - sizeof(struct tzdbg_log_pos_v2_t),
 		count, TZDBG_QSEE_LOG);
+	}
+	mutex_unlock(&(tzdbg.lock));
+	return ret;
 }
 
 static int _disp_hyp_general_stats(size_t count)
@@ -1334,6 +1341,7 @@ static ssize_t tzdbg_fs_read_encrypted(int tz_id, char __user *buf,
 		return ret;
 	}
 
+	mutex_lock(&(tzdbg.lock));
 	if (!stat->display_len) {
 		if (tz_id == TZDBG_QSEE_LOG)
 			stat->display_len = _disp_encrpted_log_stats(
@@ -1355,6 +1363,7 @@ static ssize_t tzdbg_fs_read_encrypted(int tz_id, char __user *buf,
 				count);
 	stat->display_offset += ret;
 	stat->display_len -= ret;
+	mutex_unlock(&(tzdbg.lock));
 	pr_debug("ret = %d, offset = %d\n", ret, (int)(*offp));
 	pr_debug("display_len = %d, offset = %d\n",
 			stat->display_len, stat->display_offset);
@@ -1392,11 +1401,20 @@ static int tzdbg_procfs_release(struct inode *inode, struct file *file)
 	return single_release(inode, file);
 }
 
+static loff_t tzdbg_procfs_lseek(struct file *file, loff_t offset, int whence)
+{
+	loff_t retval = -EINVAL;
+	pr_err("%s: Operation not supported\n",__func__);
+	return retval;
+}
+
 struct proc_ops tzdbg_fops = {
 	.proc_flags   = PROC_ENTRY_PERMANENT,
 	.proc_read    = tzdbg_fs_read,
 	.proc_open    = tzdbg_procfs_open,
 	.proc_release = tzdbg_procfs_release,
+/* mandatory unless nonseekable_open() or equivalent is used */
+	.proc_lseek   = tzdbg_procfs_lseek,
 };
 
 static int tzdbg_init_tme_log(struct platform_device *pdev, void __iomem *virt_iobase)
@@ -1906,6 +1924,8 @@ static int tz_log_probe(struct platform_device *pdev)
 		ret = -ENOMEM;
 		goto exit_free_encr_log_buf;
 	}
+	/* init tzdbg lock */
+	mutex_init(&(tzdbg.lock));
 
 	if (tzdbg_fs_init(pdev))
 		goto exit_free_disp_buf;
@@ -1924,7 +1944,7 @@ exit_free_diag_buf:
 	return -ENXIO;
 }
 
-static int tz_log_remove(struct platform_device *pdev)
+static void tz_log_remove(struct platform_device *pdev)
 {
 	tzdbg_fs_exit(pdev);
 	dma_free_coherent(&pdev->dev, display_buf_size,
@@ -1933,7 +1953,7 @@ static int tz_log_remove(struct platform_device *pdev)
 	tzdbg_free_qsee_log_buf(pdev);
 	if (!tzdbg.is_encrypted_log_enabled)
 		kfree(tzdbg.diag_buf);
-	return 0;
+	return;
 }
 
 static const struct of_device_id tzlog_match[] = {

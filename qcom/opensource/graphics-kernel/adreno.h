@@ -723,6 +723,8 @@ enum adreno_device_flags {
 	ADRENO_DEVICE_CACHE_FLUSH_TS_SUSPENDED = 13,
 	/** @ADRENO_DEVICE_DMS: Set if DMS is enabled */
 	ADRENO_DEVICE_DMS = 14,
+	/** @ADRENO_DEVICE_RESET_RECOVERY: Set if the ADRENO device under goes reset recovery */
+	ADRENO_DEVICE_RESET_RECOVERY = 18,
 };
 
 /**
@@ -1510,6 +1512,8 @@ void adreno_writereg64(struct adreno_device *adreno_dev,
 
 unsigned int adreno_get_rptr(struct adreno_ringbuffer *rb);
 
+void adreno_touch_wake(struct kgsl_device *device);
+
 static inline bool adreno_rb_empty(struct adreno_ringbuffer *rb)
 {
 	return (adreno_get_rptr(rb) == rb->wptr);
@@ -1895,4 +1899,21 @@ const char *adreno_get_gpu_model(struct kgsl_device *device);
 int adreno_verify_cmdobj(struct kgsl_device_private *dev_priv,
 		struct kgsl_context *context, struct kgsl_drawobj *drawobj[],
 		uint32_t count);
+
+/**
+ * adreno_gpudev_reset - Adreno gpu device reset
+ * @adreno_dev: Adreno device handle
+ */
+static inline int adreno_gpudev_reset(struct adreno_device *adreno_dev)
+{
+	const struct adreno_gpudev *gpudev = ADRENO_GPU_DEVICE(adreno_dev);
+	int ret = -ENODEV;
+	if (gpudev->reset) {
+		set_bit(ADRENO_DEVICE_RESET_RECOVERY, &adreno_dev->priv);
+		ret = gpudev->reset(adreno_dev);
+		clear_bit(ADRENO_DEVICE_RESET_RECOVERY, &adreno_dev->priv);
+	}
+
+	return ret;
+}
 #endif /*__ADRENO_H */

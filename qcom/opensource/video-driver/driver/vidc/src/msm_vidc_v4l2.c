@@ -45,7 +45,7 @@ int msm_v4l2_open(struct file *filp)
 		trace_msm_v4l2_vidc_open("END", NULL);
 		return -ENOMEM;
 	}
-	clear_bit(V4L2_FL_USES_V4L2_FH, &vdev->flags);
+	/* k618: keep V4L2_FL_USES_V4L2_FH set; 6.18 v4l2_open() fails with -ENODEV if cleared */
 	filp->private_data = &(inst->event_handler);
 	trace_msm_v4l2_vidc_open("END", inst);
 	return 0;
@@ -345,6 +345,112 @@ int msm_v4l2_g_ctrl(struct file *filp, void *fh,
 	rc = msm_vidc_g_ctrl((void *)inst, a);
 	if (rc)
 		goto unlock;
+
+unlock:
+	inst_unlock(inst, __func__);
+	put_inst(inst);
+
+	return rc;
+}
+
+static int msm_v4l2_access_ext_ctrls(struct file *filp, void *fh,
+					struct v4l2_ext_controls *a, bool write)
+{
+	struct msm_vidc_inst *inst = get_vidc_inst(filp, fh);
+	int rc = 0;
+	u32 i;
+
+	if (!a || (a->count && !a->controls))
+		return -EINVAL;
+
+	inst = get_inst_ref(g_core, inst);
+	if (!inst) {
+		d_vpr_e("%s: invalid instance\n", __func__);
+		return -EINVAL;
+	}
+
+	inst_lock(inst, __func__);
+	if (!inst->ctrl_handler.lock) {
+		rc = -EINVAL;
+		goto unlock;
+	}
+	if (write && is_session_error(inst)) {
+		i_vpr_e(inst, "%s: inst in error state\n", __func__);
+		rc = -EBUSY;
+		goto unlock;
+	}
+	if (!a->count) {
+		rc = 0;
+		goto unlock;
+	}
+	if (!write && (a->which == V4L2_CTRL_WHICH_DEF_VAL ||
+		       a->which == V4L2_CTRL_WHICH_MIN_VAL ||
+		       a->which == V4L2_CTRL_WHICH_MAX_VAL)) {
+		struct video_device *vfd = video_devdata(filp);
+
+		rc = v4l2_g_ext_ctrls(&inst->ctrl_handler, vfd,
+			vfd && vfd->v4l2_dev ? vfd->v4l2_dev->mdev : NULL, a);
+		goto unlock;
+	}
+	for (i = 0; i < a->count; i++) {
+		struct v4l2_control ctrl = {
+			.id = a->controls[i].id,
+			.value = a->controls[i].value,
+		};
+
+		rc = write ? msm_vidc_s_ctrl((void *)inst, &ctrl) :
+			     msm_vidc_g_ctrl((void *)inst, &ctrl);
+		if (rc) {
+			a->error_idx = i;
+			break;
+		}
+		if (!write)
+			a->controls[i].value64 = 0;
+		a->controls[i].value = ctrl.value;
+	}
+
+unlock:
+	inst_unlock(inst, __func__);
+	put_inst(inst);
+
+	return rc;
+}
+
+int msm_v4l2_s_ext_ctrls(struct file *filp, void *fh,
+				struct v4l2_ext_controls *a)
+{
+	return msm_v4l2_access_ext_ctrls(filp, fh, a, true);
+}
+
+int msm_v4l2_g_ext_ctrls(struct file *filp, void *fh,
+				struct v4l2_ext_controls *a)
+{
+	return msm_v4l2_access_ext_ctrls(filp, fh, a, false);
+}
+
+int msm_v4l2_try_ext_ctrls(struct file *filp, void *fh,
+				struct v4l2_ext_controls *a)
+{
+	struct msm_vidc_inst *inst = get_vidc_inst(filp, fh);
+	struct video_device *vfd = video_devdata(filp);
+	int rc = 0;
+
+	if (!a)
+		return -EINVAL;
+
+	inst = get_inst_ref(g_core, inst);
+	if (!inst) {
+		d_vpr_e("%s: invalid instance\n", __func__);
+		return -EINVAL;
+	}
+
+	inst_lock(inst, __func__);
+	if (!inst->ctrl_handler.lock) {
+		rc = -EINVAL;
+		goto unlock;
+	}
+	rc = v4l2_try_ext_ctrls(&inst->ctrl_handler, vfd,
+		vfd && vfd->v4l2_dev ? vfd->v4l2_dev->mdev : NULL, a);
 
 unlock:
 	inst_unlock(inst, __func__);
@@ -661,6 +767,41 @@ int msm_v4l2_queryctrl(struct file *filp, void *fh,
 	rc = msm_vidc_query_ctrl((void *)inst, ctrl);
 	if (rc)
 		goto unlock;
+
+unlock:
+	inst_unlock(inst, __func__);
+	put_inst(inst);
+
+	return rc;
+}
+
+int msm_v4l2_query_ext_ctrl(struct file *filp, void *fh,
+	struct v4l2_query_ext_ctrl *qec)
+{
+	struct msm_vidc_inst *inst = get_vidc_inst(filp, fh);
+	int rc = 0;
+
+	if (!qec)
+		return -EINVAL;
+
+	inst = get_inst_ref(g_core, inst);
+	if (!inst) {
+		d_vpr_e("%s: invalid instance\n", __func__);
+		return -EINVAL;
+	}
+
+	inst_lock(inst, __func__);
+	if (!inst->ctrl_handler.lock) {
+		rc = -EINVAL;
+		goto unlock;
+	}
+	rc = v4l2_query_ext_ctrl(&inst->ctrl_handler, qec);
+	if (!rc) {
+		if (!qec->elems)
+			qec->elems = 1;
+		if (!qec->elem_size)
+			qec->elem_size = sizeof(s32);
+	}
 
 unlock:
 	inst_unlock(inst, __func__);

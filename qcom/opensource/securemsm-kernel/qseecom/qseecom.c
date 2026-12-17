@@ -3,7 +3,7 @@
  * QTI Secure Execution Environment Communicator (QSEECOM) driver
  *
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #define pr_fmt(fmt) "QSEECOM: %s: " fmt, __func__
@@ -667,7 +667,7 @@ static int qseecom_scm_call2(uint32_t svc_id, uint32_t tz_cmd_id,
 				return -ENOMEM;
 			req = (struct qseecom_check_app_ireq *)req_buf;
 			pr_debug("Lookup app_name = %s\n", req->app_name);
-			strlcpy(tzbuf, req->app_name, sizeof(req->app_name));
+			strscpy(tzbuf, req->app_name, sizeof(req->app_name));
 			qtee_shmbridge_flush_shm_buf(&shm);
 			smc_id = TZ_OS_APP_LOOKUP_ID;
 			desc.arginfo = TZ_OS_APP_LOOKUP_ID_PARAM_ID;
@@ -1924,7 +1924,7 @@ static int qseecom_scale_bus_bandwidth_timer(uint32_t mode)
 			pr_err("Failed to decrease clk ref count.\n");
 			goto err_scale_timer;
 		}
-		del_timer_sync(&(qseecom.bw_scale_down_timer));
+		timer_delete_sync(&(qseecom.bw_scale_down_timer));
 		qseecom.timer_running = false;
 	}
 err_scale_timer:
@@ -2867,7 +2867,7 @@ static int qseecom_load_app(struct qseecom_dev_handle *data, void __user *argp)
 
 	req.qsee_cmd_id = QSEOS_APP_LOOKUP_COMMAND;
 	load_img_req.img_name[MAX_APP_NAME_SIZE-1] = '\0';
-	strlcpy(req.app_name, load_img_req.img_name, MAX_APP_NAME_SIZE);
+	strscpy(req.app_name, load_img_req.img_name, MAX_APP_NAME_SIZE);
 
 	ret = __qseecom_check_app_exists(req, &app_id);
 	if (ret < 0)
@@ -2918,7 +2918,7 @@ static int qseecom_load_app(struct qseecom_dev_handle *data, void __user *argp)
 			load_req.qsee_cmd_id = QSEOS_APP_START_COMMAND;
 			load_req.mdt_len = load_img_req.mdt_len;
 			load_req.img_len = load_img_req.img_len;
-			strlcpy(load_req.app_name, load_img_req.img_name,
+			strscpy(load_req.app_name, load_img_req.img_name,
 						MAX_APP_NAME_SIZE);
 			load_req.phy_addr = (uint32_t)pa;
 			cmd_buf = (void *)&load_req;
@@ -2927,7 +2927,7 @@ static int qseecom_load_app(struct qseecom_dev_handle *data, void __user *argp)
 			load_req_64bit.qsee_cmd_id = QSEOS_APP_START_COMMAND;
 			load_req_64bit.mdt_len = load_img_req.mdt_len;
 			load_req_64bit.img_len = load_img_req.img_len;
-			strlcpy(load_req_64bit.app_name, load_img_req.img_name,
+			strscpy(load_req_64bit.app_name, load_img_req.img_name,
 						MAX_APP_NAME_SIZE);
 			load_req_64bit.phy_addr = (uint64_t)pa;
 			cmd_buf = (void *)&load_req_64bit;
@@ -3017,10 +3017,10 @@ static int qseecom_load_app(struct qseecom_dev_handle *data, void __user *argp)
 		 * thread private data.
 		 */
 		if (!strcmp(load_img_req.img_name, "keymaste"))
-			strlcpy(entry->app_name, "keymaster",
+			strscpy(entry->app_name, "keymaster",
 					MAX_APP_NAME_SIZE);
 		else
-			strlcpy(entry->app_name, load_img_req.img_name,
+			strscpy(entry->app_name, load_img_req.img_name,
 					MAX_APP_NAME_SIZE);
 		entry->app_blocked = false;
 		entry->blocked_on_listener_id = 0;
@@ -3037,9 +3037,9 @@ static int qseecom_load_app(struct qseecom_dev_handle *data, void __user *argp)
 	data->client.app_id = app_id;
 	data->client.app_arch = load_img_req.app_arch;
 	if (!strcmp(load_img_req.img_name, "keymaste"))
-		strlcpy(data->client.app_name, "keymaster", MAX_APP_NAME_SIZE);
+		strscpy(data->client.app_name, "keymaster", MAX_APP_NAME_SIZE);
 	else
-		strlcpy(data->client.app_name, load_img_req.img_name,
+		strscpy(data->client.app_name, load_img_req.img_name,
 					MAX_APP_NAME_SIZE);
 	load_img_req.app_id = app_id;
 
@@ -4842,7 +4842,7 @@ static int __qseecom_load_fw(struct qseecom_dev_handle *data, char *appname,
 		load_req.qsee_cmd_id = QSEOS_APP_START_COMMAND;
 		load_req.mdt_len = load_req.mdt_len;
 		load_req.img_len = load_req.img_len;
-		strlcpy(load_req.app_name, appname, MAX_APP_NAME_SIZE);
+		strscpy(load_req.app_name, appname, MAX_APP_NAME_SIZE);
 		load_req.phy_addr = (uint32_t)pa;
 		cmd_buf = (void *)&load_req;
 		cmd_len = sizeof(struct qseecom_load_app_ireq);
@@ -4850,7 +4850,7 @@ static int __qseecom_load_fw(struct qseecom_dev_handle *data, char *appname,
 		load_req_64bit.qsee_cmd_id = QSEOS_APP_START_COMMAND;
 		load_req_64bit.mdt_len = load_req.mdt_len;
 		load_req_64bit.img_len = load_req.img_len;
-		strlcpy(load_req_64bit.app_name, appname, MAX_APP_NAME_SIZE);
+		strscpy(load_req_64bit.app_name, appname, MAX_APP_NAME_SIZE);
 		load_req_64bit.phy_addr = (uint64_t)pa;
 		cmd_buf = (void *)&load_req_64bit;
 		cmd_len = sizeof(struct qseecom_load_app_64bit_ireq);
@@ -5088,7 +5088,7 @@ static int __qseecom_start_app(struct qseecom_handle **handle,
 	if (atomic_read(&qseecom.qseecom_state) != QSEECOM_STATE_READY) {
 		pr_err("Not allowed to be called in %d state\n",
 				atomic_read(&qseecom.qseecom_state));
-		return -EPERM;
+		return -EAGAIN;
 	}
 	if (!app_name) {
 		pr_err("failed to get the app name\n");
@@ -5131,12 +5131,12 @@ static int __qseecom_start_app(struct qseecom_handle **handle,
 	init_waitqueue_head(&data->abort_wq);
 
 	app_ireq.qsee_cmd_id = QSEOS_APP_LOOKUP_COMMAND;
-	strlcpy(app_ireq.app_name, app_name, MAX_APP_NAME_SIZE);
+	strscpy(app_ireq.app_name, app_name, MAX_APP_NAME_SIZE);
 	ret = __qseecom_check_app_exists(app_ireq, &app_id);
 	if (ret)
 		goto err;
 
-	strlcpy(data->client.app_name, app_name, MAX_APP_NAME_SIZE);
+	strscpy(data->client.app_name, app_name, MAX_APP_NAME_SIZE);
 	if (app_id) {
 		pr_warn("App id %d for [%s] app exists\n", app_id,
 			(char *)app_ireq.app_name);
@@ -5177,7 +5177,7 @@ static int __qseecom_start_app(struct qseecom_handle **handle,
 		}
 		entry->app_id = app_id;
 		entry->ref_cnt = 1;
-		strlcpy(entry->app_name, app_name, MAX_APP_NAME_SIZE);
+		strscpy(entry->app_name, app_name, MAX_APP_NAME_SIZE);
 		if (__qseecom_get_fw_size(app_name, &fw_size, &app_arch)) {
 			ret = -EIO;
 			kfree(entry);
@@ -5251,7 +5251,7 @@ static int __qseecom_shutdown_app(struct qseecom_handle **handle)
 	if (atomic_read(&qseecom.qseecom_state) != QSEECOM_STATE_READY) {
 		pr_err("Not allowed to be called in %d state\n",
 				atomic_read(&qseecom.qseecom_state));
-		return -EPERM;
+		return -EAGAIN;
 	}
 
 	if ((handle == NULL)  || (*handle == NULL)) {
@@ -5305,7 +5305,7 @@ static int __qseecom_send_command(struct qseecom_handle *handle, void *send_buf,
 	if (atomic_read(&qseecom.qseecom_state) != QSEECOM_STATE_READY) {
 		pr_err("Not allowed to be called in %d state\n",
 				atomic_read(&qseecom.qseecom_state));
-		return -EPERM;
+		return -EAGAIN;
 	}
 
 	if (handle == NULL) {
@@ -6063,7 +6063,7 @@ static int qseecom_query_app_loaded(struct qseecom_dev_handle *data,
 
 	req.qsee_cmd_id = QSEOS_APP_LOOKUP_COMMAND;
 	query_req.app_name[MAX_APP_NAME_SIZE-1] = '\0';
-	strlcpy(req.app_name, query_req.app_name, MAX_APP_NAME_SIZE);
+	strscpy(req.app_name, query_req.app_name, MAX_APP_NAME_SIZE);
 
 	ret = __qseecom_check_app_exists(req, &app_id);
 	if (ret) {
@@ -6103,7 +6103,7 @@ static int qseecom_query_app_loaded(struct qseecom_dev_handle *data,
 			data->client.app_arch = 0;
 			query_req.app_arch = 0;
 		}
-		strlcpy(data->client.app_name, query_req.app_name,
+		strscpy(data->client.app_name, query_req.app_name,
 				MAX_APP_NAME_SIZE);
 		/*
 		 * If app was loaded by appsbl before and was not registered,
@@ -6120,7 +6120,7 @@ static int qseecom_query_app_loaded(struct qseecom_dev_handle *data,
 			entry->app_id = app_id;
 			entry->ref_cnt = 1;
 			entry->app_arch = data->client.app_arch;
-			strlcpy(entry->app_name, data->client.app_name,
+			strscpy(entry->app_name, data->client.app_name,
 				MAX_APP_NAME_SIZE);
 			entry->app_blocked = false;
 			entry->blocked_on_listener_id = 0;
@@ -7823,11 +7823,11 @@ long qseecom_ioctl(struct file *file,
 		pr_err("Aborting qseecom driver\n");
 		return -ENODEV;
 	}
-        if (atomic_read(&qseecom.qseecom_state) != QSEECOM_STATE_READY) {
-                pr_err("Not allowed to be called in %d state\n",
-                                atomic_read(&qseecom.qseecom_state));
-                return -EPERM;
-        }
+	if (atomic_read(&qseecom.qseecom_state) != QSEECOM_STATE_READY) {
+			pr_err("Not allowed to be called in %d state\n",
+							atomic_read(&qseecom.qseecom_state));
+			return -EAGAIN;
+	}
 	if (cmd != QSEECOM_IOCTL_RECEIVE_REQ &&
 		cmd != QSEECOM_IOCTL_SEND_RESP_REQ &&
 		cmd != QSEECOM_IOCTL_SEND_MODFD_RESP &&
@@ -8650,7 +8650,7 @@ static const struct file_operations qseecom_fops = {
 static int __qseecom_init_clk(enum qseecom_ce_hw_instance ce)
 {
 	int rc = 0;
-	struct device *pdev;
+	struct device *dev;
 	struct qseecom_clk *qclk;
 	char *core_clk_src = NULL;
 	char *core_clk = NULL;
@@ -8689,10 +8689,10 @@ static int __qseecom_init_clk(enum qseecom_ce_hw_instance ce)
 		return 0;
 	}
 
-	pdev = qseecom.pdev;
+	dev = qseecom.dev;
 
 	/* Get CE3 src core clk. */
-	qclk->ce_core_src_clk = clk_get(pdev, core_clk_src);
+	qclk->ce_core_src_clk = clk_get(dev, core_clk_src);
 	if (!IS_ERR(qclk->ce_core_src_clk)) {
 		rc = clk_set_rate(qclk->ce_core_src_clk,
 					qseecom.ce_opp_freq_hz);
@@ -8709,7 +8709,7 @@ static int __qseecom_init_clk(enum qseecom_ce_hw_instance ce)
 	}
 
 	/* Get CE core clk */
-	qclk->ce_core_clk = clk_get(pdev, core_clk);
+	qclk->ce_core_clk = clk_get(dev, core_clk);
 	if (IS_ERR(qclk->ce_core_clk)) {
 		rc = PTR_ERR(qclk->ce_core_clk);
 		pr_err("Unable to get CE core clk\n");
@@ -8719,7 +8719,7 @@ static int __qseecom_init_clk(enum qseecom_ce_hw_instance ce)
 	}
 
 	/* Get CE Interface clk */
-	qclk->ce_clk = clk_get(pdev, iface_clk);
+	qclk->ce_clk = clk_get(dev, iface_clk);
 	if (IS_ERR(qclk->ce_clk)) {
 		rc = PTR_ERR(qclk->ce_clk);
 		pr_err("Unable to get CE interface clk\n");
@@ -8730,7 +8730,7 @@ static int __qseecom_init_clk(enum qseecom_ce_hw_instance ce)
 	}
 
 	/* Get CE AXI clk */
-	qclk->ce_bus_clk = clk_get(pdev, bus_clk);
+	qclk->ce_bus_clk = clk_get(dev, bus_clk);
 	if (IS_ERR(qclk->ce_bus_clk)) {
 		rc = PTR_ERR(qclk->ce_bus_clk);
 		pr_err("Unable to get CE BUS interface clk\n");
@@ -9483,7 +9483,7 @@ static void qseecom_deinit_bus(void)
 	qseecom_bus_scale_update_request(qseecom.qsee_perf_client, 0);
 	icc_put(qseecom.icc_path);
 	cancel_work_sync(&qseecom.bw_inactive_req_ws);
-	del_timer_sync(&qseecom.bw_scale_down_timer);
+	timer_delete_sync(&qseecom.bw_scale_down_timer);
 }
 
 static int qseecom_send_app_region(struct platform_device *pdev)
@@ -9582,7 +9582,7 @@ static int qseecom_reboot_worker(struct notifier_block *nb, unsigned long val, v
 
 	return rc;
 }
-static int qseecom_register_reboot_notifier()
+static int qseecom_register_reboot_notifier(void)
 {
 	int rc = 0;
 
@@ -9599,6 +9599,33 @@ static int qseecom_register_reboot_notifier()
 	return rc;
 }
 
+static int qseecom_create_device(struct platform_device *pdev)
+{
+	int rc = 0;
+	qseecom.driver_class = class_create(QSEECOM_DEV);
+	if (IS_ERR(qseecom.driver_class)) {
+		rc = PTR_ERR(qseecom.driver_class);
+		pr_err("class_create failed %x\n", rc);
+		return rc;
+	}
+	qseecom.pdev = device_create(qseecom.driver_class, NULL,
+			qseecom.qseecom_device_no, NULL,
+			QSEECOM_DEV);
+	if (IS_ERR(qseecom.pdev)) {
+		pr_err("class_device_create failed %d\n", rc);
+		rc = PTR_ERR(qseecom.pdev);
+		goto exit_destroy_class;
+	}
+
+	qseecom.pdev->of_node = pdev->dev.of_node;
+
+	return 0;
+
+exit_destroy_class:
+	class_destroy(qseecom.driver_class);
+	return rc;
+}
+
 static int qseecom_init_dev(struct platform_device *pdev)
 {
 	int rc = 0;
@@ -9609,20 +9636,7 @@ static int qseecom_init_dev(struct platform_device *pdev)
 		pr_err("alloc_chrdev_region failed %d\n", rc);
 		return rc;
 	}
-	qseecom.driver_class = class_create(THIS_MODULE, QSEECOM_DEV);
-	if (IS_ERR(qseecom.driver_class)) {
-		rc = PTR_ERR(qseecom.driver_class);
-		pr_err("class_create failed %x\n", rc);
-		goto exit_unreg_chrdev_region;
-	}
-	qseecom.pdev = device_create(qseecom.driver_class, NULL,
-			qseecom.qseecom_device_no, NULL,
-			QSEECOM_DEV);
-	if (IS_ERR(qseecom.pdev)) {
-		pr_err("class_device_create failed %d\n", rc);
-		rc = PTR_ERR(qseecom.pdev);
-		goto exit_destroy_class;
-	}
+
 	cdev_init(&qseecom.cdev, &qseecom_fops);
 	qseecom.cdev.owner = THIS_MODULE;
 
@@ -9630,7 +9644,7 @@ static int qseecom_init_dev(struct platform_device *pdev)
 			MKDEV(MAJOR(qseecom.qseecom_device_no), 0), 1);
 	if (rc < 0) {
 		pr_err("cdev_add failed %d\n", rc);
-		goto exit_destroy_device;
+		goto exit_unreg_chrdev_region;
 	}
 	qseecom.dev = &pdev->dev;
 	rc = dma_set_mask(qseecom.dev, DMA_BIT_MASK(64));
@@ -9670,10 +9684,6 @@ static int qseecom_init_dev(struct platform_device *pdev)
 
 exit_del_cdev:
 	cdev_del(&qseecom.cdev);
-exit_destroy_device:
-	device_destroy(qseecom.driver_class, qseecom.qseecom_device_no);
-exit_destroy_class:
-	class_destroy(qseecom.driver_class);
 exit_unreg_chrdev_region:
 	unregister_chrdev_region(qseecom.qseecom_device_no, 1);
 
@@ -9686,9 +9696,13 @@ static void qseecom_deinit_dev(void)
 	qseecom.dev->dma_parms = NULL;
 	unregister_reboot_notifier(&(qseecom.reboot_nb));
 	cdev_del(&qseecom.cdev);
+	unregister_chrdev_region(qseecom.qseecom_device_no, 1);
+}
+
+static void qseecom_destroy_device(void)
+{
 	device_destroy(qseecom.driver_class, qseecom.qseecom_device_no);
 	class_destroy(qseecom.driver_class);
-	unregister_chrdev_region(qseecom.qseecom_device_no, 1);
 }
 
 static int qseecom_init_control(void)
@@ -9738,7 +9752,6 @@ static int qseecom_parse_dt(struct platform_device *pdev)
 		pr_err("NULL of_node\n");
 		return -ENODEV;
 	}
-	qseecom.pdev->of_node = pdev->dev.of_node;
 	qseecom.support_bus_scaling =
 		of_property_read_bool((&pdev->dev)->of_node,
 					"qcom,support-bus-scaling");
@@ -9919,17 +9932,17 @@ EXPORT_SYMBOL(qseecom_send_command);
 
 static int qseecom_probe(struct platform_device *pdev)
 {
-	int rc;
+	int rc = 0;
 
 	rc = qseecom_register_shmbridge(pdev);
 	if (rc)
 		return rc;
+	rc = qseecom_init_control();
+	if (rc)
+		goto exit_unregister_bridge;
 	rc = qseecom_init_dev(pdev);
 	if (rc)
 		goto exit_unregister_bridge;
-	rc = qseecom_init_control();
-	if (rc)
-		goto exit_deinit_dev;
 	rc = qseecom_parse_dt(pdev);
 	if (rc)
 		goto exit_deinit_dev;
@@ -9948,11 +9961,14 @@ static int qseecom_probe(struct platform_device *pdev)
 	rc = qseecom_create_kthreads();
 	if (rc)
 		goto exit_deinit_bus;
+	rc = qseecom_create_device(pdev);
+	if(rc)
+		goto exit_deinit_bus;
 
 #ifdef ENABLE_DSQB_SYSFS_NODE
 	rc = dsqb_sysfs_init();
 	if (rc)
-		goto exit_deinit_bus;
+		goto exit_destroy_device;
 #endif
 
 #if IS_ENABLED(CONFIG_QSEECOM_PROXY)
@@ -9966,6 +9982,10 @@ static int qseecom_probe(struct platform_device *pdev)
 	atomic_set(&qseecom.qseecom_state, QSEECOM_STATE_READY);
 	return 0;
 
+#ifdef ENABLE_DSQB_SYSFS_NODE
+exit_destroy_device:
+	qseecom_destroy_device();
+#endif
 exit_deinit_bus:
 	qseecom_deinit_bus();
 exit_deinit_clock:
@@ -9980,7 +10000,7 @@ exit_unregister_bridge:
 }
 
 
-static int qseecom_remove(struct platform_device *pdev)
+static void qseecom_remove(struct platform_device *pdev)
 {
 	struct qseecom_registered_kclient_list *kclient = NULL;
 	struct qseecom_registered_kclient_list *kclient_tmp = NULL;
@@ -10019,11 +10039,12 @@ static int qseecom_remove(struct platform_device *pdev)
 	qseecom_deregister_shmbridge();
 	kthread_stop(qseecom.unload_app_kthread_task);
 	kthread_stop(qseecom.unregister_lsnr_kthread_task);
+	qseecom_destroy_device();
 	qseecom_deinit_bus();
 	qseecom_deinit_clk();
 	qseecom_release_ce_data();
 	qseecom_deinit_dev();
-	return ret;
+	return;
 }
 
 static int qseecom_suspend(struct device *dev)
@@ -10036,18 +10057,7 @@ static int qseecom_suspend(struct device *dev)
 	if (qseecom.no_clock_support)
 		return 0;
 
-	mutex_lock(&qsee_bw_mutex);
 	mutex_lock(&clk_access_lock);
-
-	if (qseecom.current_mode != INACTIVE) {
-		ret = qseecom_bus_scale_update_request(
-			qseecom.qsee_perf_client, INACTIVE);
-		if (ret)
-			pr_err("Fail to scale down bus\n");
-		else
-			qseecom.current_mode = INACTIVE;
-	}
-
 	if (qclk->clk_access_cnt) {
 		if (qclk->ce_clk != NULL)
 			clk_disable_unprepare(qclk->ce_clk);
@@ -10056,14 +10066,26 @@ static int qseecom_suspend(struct device *dev)
 		if (qclk->ce_bus_clk != NULL)
 			clk_disable_unprepare(qclk->ce_bus_clk);
 	}
-
-	del_timer_sync(&(qseecom.bw_scale_down_timer));
-	qseecom.timer_running = false;
-
 	mutex_unlock(&clk_access_lock);
-	mutex_unlock(&qsee_bw_mutex);
-	cancel_work_sync(&qseecom.bw_inactive_req_ws);
 
+	if (qseecom.support_bus_scaling) {
+		mutex_lock(&qsee_bw_mutex);
+
+		if (qseecom.current_mode != INACTIVE) {
+			ret = qseecom_bus_scale_update_request(
+					qseecom.qsee_perf_client, INACTIVE);
+			if (ret)
+				pr_err("Fail to scale down bus\n");
+			else
+				qseecom.current_mode = INACTIVE;
+		}
+
+		timer_delete_sync(&(qseecom.bw_scale_down_timer));
+		qseecom.timer_running = false;
+
+		mutex_unlock(&qsee_bw_mutex);
+		cancel_work_sync(&qseecom.bw_inactive_req_ws);
+	}
 	return 0;
 }
 
@@ -10077,21 +10099,7 @@ static int qseecom_resume(struct device *dev)
 	if (qseecom.no_clock_support)
 		goto exit;
 
-	mutex_lock(&qsee_bw_mutex);
 	mutex_lock(&clk_access_lock);
-	if (qseecom.cumulative_mode >= HIGH)
-		mode = HIGH;
-	else
-		mode = qseecom.cumulative_mode;
-
-	if (qseecom.cumulative_mode != INACTIVE) {
-		ret = qseecom_bus_scale_update_request(
-			qseecom.qsee_perf_client, mode);
-		if (ret)
-			pr_err("Fail to scale up bus to %d\n", mode);
-		else
-			qseecom.current_mode = mode;
-	}
 
 	if (qclk->clk_access_cnt) {
 		if (qclk->ce_core_clk != NULL) {
@@ -10120,16 +10128,33 @@ static int qseecom_resume(struct device *dev)
 		}
 	}
 
-	if (qclk->clk_access_cnt || qseecom.cumulative_mode) {
-		qseecom.bw_scale_down_timer.expires = jiffies +
-			msecs_to_jiffies(QSEECOM_SEND_CMD_CRYPTO_TIMEOUT);
-		mod_timer(&(qseecom.bw_scale_down_timer),
-				qseecom.bw_scale_down_timer.expires);
-		qseecom.timer_running = true;
-	}
+	if (qseecom.support_bus_scaling) {
+		mutex_lock(&qsee_bw_mutex);
+		if (qseecom.cumulative_mode >= HIGH)
+			mode = HIGH;
+		else
+			mode = qseecom.cumulative_mode;
 
+		if (qseecom.cumulative_mode != INACTIVE) {
+			ret = qseecom_bus_scale_update_request(
+					qseecom.qsee_perf_client, mode);
+			if (ret)
+				pr_err("Fail to scale up bus to %d\n", mode);
+			else
+				qseecom.current_mode = mode;
+		}
+
+		if (qclk->clk_access_cnt || qseecom.cumulative_mode) {
+			qseecom.bw_scale_down_timer.expires = jiffies +
+				msecs_to_jiffies(QSEECOM_SEND_CMD_CRYPTO_TIMEOUT);
+			mod_timer(&(qseecom.bw_scale_down_timer),
+					qseecom.bw_scale_down_timer.expires);
+			qseecom.timer_running = true;
+		}
+		mutex_unlock(&qsee_bw_mutex);
+	}
 	mutex_unlock(&clk_access_lock);
-	mutex_unlock(&qsee_bw_mutex);
+
 	goto exit;
 
 ce_bus_clk_err:
@@ -10140,7 +10165,6 @@ ce_clk_err:
 		clk_disable_unprepare(qclk->ce_core_clk);
 err:
 	mutex_unlock(&clk_access_lock);
-	mutex_unlock(&qsee_bw_mutex);
 	ret = -EIO;
 exit:
 	atomic_set(&qseecom.qseecom_state, QSEECOM_STATE_READY);
@@ -10184,3 +10208,5 @@ MODULE_DESCRIPTION("QTI Secure Execution Environment Communicator");
 
 module_init(qseecom_init);
 module_exit(qseecom_exit);
+
+MODULE_IMPORT_NS("DMA_BUF");

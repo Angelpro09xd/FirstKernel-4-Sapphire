@@ -10,6 +10,7 @@
 #include <linux/io.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <soc/qcom/of_common.h>
 #include "cam_a5_hw_intf.h"
 
 #define A5_QGIC_BASE            0
