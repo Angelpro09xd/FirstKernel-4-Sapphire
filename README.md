@@ -1,25 +1,31 @@
-# sapphire kernel — FirstKernel 6.18 (WIP)
+# sapphire kernel — FirstKernel 6.18
 
-> **Work in progress.** This branch moves the sapphire kernel to **Linux 6.18** (`6.18.67-FirstKernel-WIP`). It starts from the tested 5.15 tree (branch [`FirstKernel`](../../tree/FirstKernel)) and every change on top of it is a separate commit, so `git log FirstKernel..FirstKernel-6.18-WIP` shows exactly what was needed for 6.18.
+This branch moves the sapphire kernel to **Linux 6.18** (`6.18.68-FirstKernel`, ACK `android17-6.18-lts`). It starts from the tested 5.15 tree (branch [`FirstKernel-5.15`](../../tree/FirstKernel-5.15)) and every change on top of it is a separate commit, so `git log FirstKernel-5.15..FirstKernel-6.18` shows exactly what was needed for 6.18.
+
+Flashable AnyKernel3 zips (SukiSU-Ultra or no root) are built by GitHub Actions on the [`FirstKernel-6.18-CI`](../../tree/FirstKernel-6.18-CI) branch.
 
 ## 6.18 layout
 
 | Path | Contents |
 |---|---|
-| `kernel_platform/common` | ACK `android17-6.18-lts` at 6.18.67 (`3a182c76`), merged with its full history, plus the CronoXRemix SM6225 changes |
+| `kernel_platform/common` | ACK `android17-6.18-lts` at 6.18.68 (`32ad3c73`), plus the CronoXRemix SM6225 changes |
 | `kernel_platform/soc`, `qcom-modules`, `ci`, `scripts`, `patches`, `provenance` | 6.18 vendor tree, techpacks and build system from [CronoXRemix](https://github.com/SanketRohilla/android_kernel_xiaomi_sm6225_6.18) (tapas/topaz, same SoC); upstream sources in `provenance/` |
-| `kernel_platform/vendor/sapphire-extra` | sapphire drivers ported to 6.18: `qpnp-smb5`, `qpnp-qg`, `usbpd`, `qpnp-pdphy`, `sc8541`, `bq25960`, `cp_qc30`, `xm_smart_chg`, `pd_policy_manager`, `focaltech_ts_i2c`, `lct_tp`, `xiaomi_touch_game`, `miev`, `sapphire_reboot_reason` |
+| `kernel_platform/vendor/sapphire-extra` | sapphire drivers ported to 6.18: `qpnp-smb5`, `qpnp-qg`, `usbpd`, `qpnp-pdphy`, `sc8541`, `bq25960`, `cp_qc30`, `xm_smart_chg`, `pd_policy_manager`, `focaltech_ts_i2c`, `lct_tp`, `xiaomi_touch_game`, `miev`, `sapphire_reboot_reason`, `st21nfc`, `qpnp-vibrator-ldo`, `spi-msm-geni` |
 | `kernel_platform/vendor/sapphire-auth` | battery authentication (`battery_auth_class`, `auth_battery`, `ds28e30`/`slg`/`stick` verify) |
 | `kernel_platform/vendor/sapphire-camera` | the sapphire camera-kernel ported to 6.18 |
+| `kernel_platform/vendor/sapphire-audio` | the audio-kernel with the sapphire speaker amplifiers (`fs1815` x2, `aw87xxx`, `lct_audio_info`) |
+| `kernel_platform/vendor/sapphire-ipa` | sapphire data IPA (`ipa_fmwk`, `gsim`, `ipam`, `ipanetm`, `ipa_clientsm`, `rndisipam`) |
 | `kernel_platform/scripts/sapphire` | build and image scripts for sapphire |
 | `devicetree` | unchanged: 6.18 boots with the sapphire 5.15 DTB/DTBO |
-| `vendor/`, `kernel_platform/msm-kernel` | 5.15 decompiled sources still to be ported; ported drivers are moved out of them with `git mv`, so `git log --follow` reaches the decompiled original |
+| `vendor/`, `kernel_platform/msm-kernel` | 5.15 sources; ported drivers are moved out of them with `git mv`, so `git log --follow` reaches the original |
 
 ## 6.18 status (sapphiren, Lunaris 3.14)
 
-Works: boot to Android, display, touch, USB/ADB, charging, battery level and temperature, battery authentication, camera (4 sensors, sapphire camera-kernel), `reboot bootloader`/`recovery`.
+Works: boot to Android, display (120 Hz), touch, USB/ADB, charging, battery level and temperature, battery authentication, camera (4 sensors, also the MIUI camera port), fingerprint and face unlock, audio (both speakers), calls and VoLTE, mobile data (IPA), Wi-Fi, Bluetooth, vibration, `reboot bootloader`/`recovery`.
 
-To do: fingerprint (`xiaomi_fp`), sapphire audio (`fs1815`, `aw87xxx`, `lct_audio_info`), recovery (OrangeFox) on 6.18, system_dlkm, and replacing the remaining tapas/topaz modules with ported sapphire ones.
+Not tested yet: microphone, NFC, IR blaster, USB tethering, Bluetooth audio.
+
+To do: OrangeFox recovery on 6.18, system_dlkm, and replacing the remaining tapas/topaz modules with ported sapphire ones.
 
 ---
 
@@ -27,7 +33,7 @@ The rest of this README describes the tested **5.15** tree this branch starts fr
 
 Open-source kernel tree for the **Redmi Note 13 4G** (`sapphire` / `sapphiren`, Qualcomm SM6225 "khaje", Android 13-5.15 GKI). Everything here has been **tested and works on a real device**. The phone runs entirely on a kernel built from this source: the GKI kernel (**FirstKernel**), all 317 vendor modules and the device tree.
 
-The reverse-engineering work behind it (decompiled stock modules, analysis, patches, tools) is on the [`main`](../../tree/main) branch.
+The reverse-engineering work behind it (decompiled stock modules, analysis, patches, tools) is on the [`reverse-engineering`](../../tree/reverse-engineering) branch.
 
 ## Status
 
@@ -85,7 +91,7 @@ Xiaomi changed some **data** and **build options** in otherwise unmodified drive
 Where the stock Xiaomi modules have real bugs, they are fixed here instead of copied (uninitialised mutexes, OF match tables without sentinel, focaltech `BLANK_LP` work never initialised, `tp_data_dump` use-after-free, fingerprint notifier never unregistered, millet skb leak, sc8541 slave-mode overrun). Each fix is commented in the source.
 
 **Still to do:**
-- have `build.sh` also pack the final `vendor_boot.img` / `vendor_dlkm.img` (today the `.ko` files and DTBs are packed into the stock images with the repack tools on `main`).
+- have `build.sh` also pack the final `vendor_boot.img` / `vendor_dlkm.img` (today the `.ko` files and DTBs are packed into the stock images with the repack tools on `reverse-engineering`).
 
 ## Layout
 
@@ -103,7 +109,7 @@ build/stock_defconfig          GKI config extracted from the stock boot.img
 build/stock-closed.symvers     CRCs of closed stock exports used by our modules (qpnp-smb5)
 ```
 
-The `msm-kernel` and `audio-kernel` changes are also published as patch series on top of the exact CLO revisions on [`main`](../../tree/main/patches).
+The `msm-kernel` and `audio-kernel` changes are also published as patch series on top of the exact CLO revisions on [`main`](../../tree/reverse-engineering/patches).
 
 ## Building
 
@@ -138,7 +144,7 @@ The ABI matters:
 1. Replace the modules in the device `vendor_dlkm` image. Keep the file names, `modules.load`, `modules.dep`, SELinux contexts and EROFS layout.
 2. Flash it to `vendor_dlkm_<slot>` from fastbootd.
 
-The repack and verification tools are in [`main/tools`](../../tree/main/tools).
+The repack and verification tools are in [`reverse-engineering/tools`](../../tree/reverse-engineering/tools).
 
 > Keep a recovery that boots on the slot you are testing. An Android → recovery reboot into a recovery that cannot boot on that slot looks exactly like a kernel bootloop.
 
