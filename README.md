@@ -1,6 +1,8 @@
 # Redmi Note 13 4G (sapphire / sapphiren) — kernel reverse engineering
 
-> **Archived — frozen reference.** This repository keeps the sapphire kernel exactly as it was reverse-engineered and tested (branch `FirstKernel`: the decompiled tree that boots and runs everything on the phone). It is intentionally left as close to the original as possible and will not change.
+> **Frozen reference.** This branch keeps the reverse-engineering work exactly as it was done for the stock 5.15 kernel: decompiled modules, analysis, patches and tools. It will not change.
+>
+> Branches: [`FirstKernel-6.18`](../../tree/FirstKernel-6.18) (default, Linux 6.18), [`FirstKernel-6.18-CI`](../../tree/FirstKernel-6.18-CI) (GitHub Actions, flashable zips), [`FirstKernel-5.15`](../../tree/FirstKernel-5.15) (the tested 5.15 tree), [`reverse-engineering`](../../tree/reverse-engineering) (decompiled modules, analysis, tools).
 >
 > Development continues in [The-Angel-Place-Sapphire](https://github.com/The-Angel-Place-Sapphire): [kernel_xiaomi_sapphire](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire), [kernel_xiaomi_sapphire-modules](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire-modules), [kernel_xiaomi_sapphire-devicetrees](https://github.com/The-Angel-Place-Sapphire/kernel_xiaomi_sapphire-devicetrees).
 
@@ -12,7 +14,7 @@ Xiaomi never published the kernel source for the Redmi Note 13 4G (`sapphire`/`s
 
 > **Status: fully open-source kernel.** The phone runs on the FirstKernel GKI build, all 317 vendor modules (228 msm-kernel, 59 Qualcomm vendor, 30 Xiaomi closed modules rebuilt from source) and the device tree built from source, all from this work, on a Redmi Note 13 4G (Lunaris 3.13, stock GKI). They include the first-stage `vendor_boot` ramdisk, the GPU, Wi-Fi, IPA and the remote processors.
 >
-> - **Build tree:** the [`FirstKernel`](../../tree/FirstKernel) branch has the buildable kernel tree with only device-tested modules.
+> - **Build tree:** the [`FirstKernel-5.15`](../../tree/FirstKernel-5.15) branch has the buildable 5.15 kernel tree with only device-tested modules.
 > - **Details:** see [docs/TESTING.md](docs/TESTING.md).
 
 ## Contents

@@ -85,7 +85,7 @@ Pruebas sobre `vendor_dlkm` (ramdisk de `vendor_boot` intacto):
 
 El "bootloop" que se vio antes con C2 **no venía de los módulos**: los 6 del núcleo ADSP son iguales a stock función a función y byte a byte en datos. Venía de `recovery_a`, que contenía una recovery que no arranca en el slot a: cuando Android pide reiniciar a recovery, el teléfono queda en bucle. **Antes de probar, deja en el slot de prueba una recovery que arranque.**
 
-Lista exacta de módulos probados y árbol compilable: rama [`FirstKernel`](../../../tree/FirstKernel).
+Lista exacta de módulos probados y árbol compilable: rama [`FirstKernel-5.15`](../../../tree/FirstKernel-5.15).
 
 ### Plan D: módulos de segunda etapa duplicados en `vendor_boot` y `vendor_dlkm`
 
