@@ -6,3 +6,11 @@ out/
 Module.symvers
 modules.order
 /kernel_platform/gki-stock/vmlinux
+/kernel_platform/SukiSU-Ultra/
+/kernel_platform/out-gki/
+/kernel_platform/out-sapphire/
+/kernel_platform/out-release/
+/kernel_platform/payload_mods/
+/kernel_platform/tpmods/
+/kernel_platform/logs/
+/kernel_platform/prebuilts/

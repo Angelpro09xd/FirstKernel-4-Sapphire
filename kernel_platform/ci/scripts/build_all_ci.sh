@@ -37,6 +37,7 @@ JOBS="${JOBS:-$(nproc)}"
 BUILD_JOBS="${BUILD_JOBS:-$(( JOBS > 2 ? JOBS - 1 : JOBS ))}"
 
 run_nice() {
+  if [ "${NO_NICE:-0}" = 1 ]; then "$@"; return; fi
   if command -v ionice >/dev/null 2>&1; then
     nice -n 10 ionice -c 2 -n 7 "$@"
   else
@@ -102,9 +103,10 @@ mkdir -p "$PAYLOAD" "$TPMODS" "$LOGDIR"
 
 case "$VARIANT" in
   bakasu) VAR_LABEL="BakaSU-SUSFS" ;;
+  sukisu) VAR_LABEL="SukiSU-Ultra" ;;
   noksu)  VAR_LABEL="NoKSU" ;;
   *)
-    echo "ERROR: Invalid VARIANT=$VARIANT (expected bakasu|noksu)" >&2
+    echo "ERROR: Invalid VARIANT=$VARIANT (expected bakasu|sukisu|noksu)" >&2
     exit 1
     ;;
 esac
@@ -166,7 +168,7 @@ cp -f "$ASSETS/gki_618.config" "$OUT/.config"
   --enable NETFILTER_XT_TARGET_HL
 
 case "$VARIANT" in
-  bakasu)
+  bakasu|sukisu)
     "$COMMON/scripts/config" --file "$OUT/.config" \
       --enable KSU \
       --disable KSU_TRACEPOINT_HOOK \
@@ -183,7 +185,7 @@ case "$VARIANT" in
       --enable KSU_SUSFS_SUS_MAP \
       --disable KSU_SUSFS_PRIORITY_UID_FILTER \
       --enable KSU_MULTI_MANAGER_SUPPORT
-    VAR_LABEL="BakaSU-SUSFS"
+    [ "$VARIANT" = sukisu ] && VAR_LABEL="SukiSU-Ultra" || VAR_LABEL="BakaSU-SUSFS"
     ;;
   noksu)
     "$COMMON/scripts/config" --file "$OUT/.config" \
@@ -358,6 +360,10 @@ for k in "$PAYLOAD"/*.ko "$TPMODS"/*.ko; do
   esac
 done
 
+if [ "${SKIP_TAPAS_PACKAGE:-0}" = 1 ]; then
+  echo "=== Phase 6 skipped (SKIP_TAPAS_PACKAGE=1) ==="
+  exit 0
+fi
 echo "=== Phase 6: Stage 1 + Stage 2 + AnyKernel3 Packaging ($VAR_LABEL / $LTO_SUFFIX) ==="
 STAGE1_TAR="$WS_ROOT/stage1_modules.tar.gz"
 VDLKM_IMG="$WS_ROOT/vdlkm_tapas.img"
