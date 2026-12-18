@@ -789,14 +789,15 @@ static int _sde_kms_release_shared_buffer(unsigned int mem_addr,
 	pfn_start = mem_addr >> PAGE_SHIFT;
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
 
-	memblock_free(phys_to_virt(mem_addr), splash_buffer_size);
-	ret = 0;
-	if (ret) {
-		SDE_ERROR("continuous splash memory free failed:%d\n", ret);
-		return ret;
-	}
-	for (pfn_idx = pfn_start; pfn_idx < pfn_end; pfn_idx++)
-		free_reserved_page(pfn_to_page(pfn_idx));
+	/*
+	 * Handing the bootloader splash buffer to the page allocator hangs
+	 * the SoC on 7.x as soon as one of its pages is reused (the region
+	 * stays outside the host memory map). Keep it reserved: it is only
+	 * 15 MB on sapphire.
+	 */
+	pr_info("sde: keeping %u KB of splash memory at 0x%x reserved\n",
+		splash_buffer_size >> 10, mem_addr);
+	(void)pfn_idx; (void)pfn_start; (void)pfn_end;
 
 	return ret;
 
