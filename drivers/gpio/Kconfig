@@ -46,9 +46,18 @@ config GPIOLIB_IRQCHIP
 	bool
 
 config GPIO_SHARED
-	def_bool y
+	bool "Manage GPIOs shared by multiple consumers"
+	default y
 	depends on HAVE_SHARED_GPIOS || COMPILE_TEST
 	select AUXILIARY_BUS
+	help
+	  Scan the firmware description for GPIOs referenced by more than
+	  one consumer and hand them out through the shared GPIO proxy.
+	  Such GPIOs are requested at chip registration, so drivers that
+	  still use the legacy gpio_request() API on them get -EBUSY.
+
+	  Say N on devices whose device tree lists the same GPIO in many
+	  panel or touch nodes but only one of them is ever used.
 
 config DEBUG_GPIO
 	bool "Debug GPIO calls"
