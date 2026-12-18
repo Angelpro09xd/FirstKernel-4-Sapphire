@@ -1,0 +1,67 @@
+name: "Setup FirstKernel 7.3 runner"
+description: "Swap, build dependencies, AOSP Clang r584948c and kernel-build-tools"
+inputs:
+  swap_gb:
+    description: "Swap size in GiB"
+    required: true
+    default: "24"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Swap and disk space
+      shell: bash
+      run: |
+        sudo systemctl stop systemd-oomd systemd-oomd.socket 2>/dev/null || true
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift || true
+        sudo swapoff -a || true
+        sudo rm -f /swapfile /mnt/swapfile || true
+        sudo fallocate -l "${{ inputs.swap_gb }}G" /swapfile
+        sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+        sudo sysctl -w vm.swappiness=60 vm.min_free_kbytes=262144
+        for pid in $(pgrep -f "Runner\.(Listener|Worker)" || true); do
+          echo -1000 | sudo tee "/proc/$pid/oom_score_adj" >/dev/null || true
+        done
+        free -h; df -h /
+
+    - name: Build dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          build-essential bc bison flex libelf-dev libssl-dev cpio lz4 zstd \
+          erofs-utils python3 git zip unzip curl rsync kmod ca-certificates xz-utils
+
+    - name: Restore the toolchain cache
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: prebuilts
+        key: fk73-prebuilts-r584948c-kbt2026-${{ runner.os }}-v1
+
+    - name: Fetch AOSP Clang r584948c and kernel-build-tools
+      shell: bash
+      run: |
+        mkdir -p prebuilts
+        if [ ! -x prebuilts/clang/clang-r584948c/bin/clang ]; then
+          rm -rf prebuilts/clang
+          git clone --depth=1 --branch main-kernel-2026 --filter=blob:none --sparse \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 prebuilts/clang
+          git -C prebuilts/clang sparse-checkout set --cone clang-r584948c
+        fi
+        if [ ! -x prebuilts/kbt/linux_musl-x86/bin/pahole ]; then
+          rm -rf prebuilts/kbt
+          git clone --depth=1 --branch main-kernel-2026 --filter=blob:none --sparse \
+            https://android.googlesource.com/kernel/prebuilts/build-tools prebuilts/kbt
+          git -C prebuilts/kbt sparse-checkout set --cone linux_musl-x86
+        fi
+        echo "$PWD/prebuilts/clang/clang-r584948c/bin" >> "$GITHUB_PATH"
+        echo "$PWD/prebuilts/kbt/linux_musl-x86/bin" >> "$GITHUB_PATH"
+        prebuilts/clang/clang-r584948c/bin/clang --version | head -1
+
+    - name: Save the toolchain cache
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: prebuilts
+        key: ${{ steps.restore.outputs.cache-primary-key }}
