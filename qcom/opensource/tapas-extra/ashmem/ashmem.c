@@ -379,6 +379,26 @@ ashmem_vmfile_get_unmapped_area(struct file *file, unsigned long addr,
 }
 
 static int (*orig_vmfile_mmap)(struct file *, struct vm_area_struct *);
+static int (*orig_vmfile_mmap_prepare)(struct vm_area_desc *);
+
+/*
+ * shmem only provides .mmap_prepare since 6.17, so apply it to the
+ * already existing vma the same way compat_vma_mmap() does.
+ */
+static int ashmem_vmfile_compat_mmap(struct file *file,
+				     struct vm_area_struct *vma)
+{
+	struct vm_area_desc desc;
+	int ret;
+
+	compat_set_desc_from_vma(&desc, file, vma);
+	ret = orig_vmfile_mmap_prepare(&desc);
+	if (ret)
+		return ret;
+	desc.action.hide_from_rmap_until_complete = false;
+
+	return __compat_vma_mmap(&desc, vma);
+}
 
 static int ashmem_mmap(struct file *file, struct vm_area_struct *vma)
 {
@@ -435,7 +455,9 @@ static int ashmem_mmap(struct file *file, struct vm_area_struct *vma)
 		if (!vmfile_fops.mmap) {
 			vmfile_fops = *vmfile->f_op;
 			orig_vmfile_mmap = vmfile->f_op->mmap;
+			orig_vmfile_mmap_prepare = vmfile->f_op->mmap_prepare;
 			vmfile_fops.mmap = ashmem_vmfile_mmap;
+			vmfile_fops.mmap_prepare = NULL;
 			vmfile_fops.get_unmapped_area =
 					ashmem_vmfile_get_unmapped_area;
 		}
@@ -445,12 +467,15 @@ static int ashmem_mmap(struct file *file, struct vm_area_struct *vma)
 
 	vma_set_file(vma, asma->file);
 	if (vma->vm_flags & VM_SHARED) {
-		if (orig_vmfile_mmap) {
+		if (orig_vmfile_mmap)
 			ret = orig_vmfile_mmap(asma->file, vma);
-			if (ret) {
-				fput(asma->file);
-				goto out;
-			}
+		else if (orig_vmfile_mmap_prepare)
+			ret = ashmem_vmfile_compat_mmap(asma->file, vma);
+		else
+			ret = -ENODEV;
+		if (ret) {
+			fput(asma->file);
+			goto out;
 		}
 	} else {
 		vma_set_anonymous(vma);
