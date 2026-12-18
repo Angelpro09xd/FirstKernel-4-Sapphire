@@ -2800,18 +2800,11 @@ static int dwc3_gadget_soft_disconnect(struct dwc3 *dwc)
 
 static int dwc3_gadget_soft_connect(struct dwc3 *dwc)
 {
-	int ret;
-
 	/*
-	 * In the Synopsys DWC_usb31 1.90a programming guide section
-	 * 4.1.9, it specifies that for a reconnect after a
-	 * device-initiated disconnect requires a core soft reset
-	 * (DCTL.CSftRst) before enabling the run/stop bit.
+	 * No core soft reset before the soft connect on SM6225: issuing
+	 * DCTL.CSftRst during the gadget pullup desynchronizes the dwc3-msm
+	 * wrapper and the SNPS HS PHY, and the host sees USB error -71.
 	 */
-	ret = dwc3_core_soft_reset(dwc);
-	if (ret)
-		return ret;
-
 	dwc3_event_buffers_setup(dwc);
 	__dwc3_gadget_start(dwc);
 	return dwc3_gadget_run_stop(dwc, true);
