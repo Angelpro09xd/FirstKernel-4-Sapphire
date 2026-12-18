@@ -1,0 +1,20 @@
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index f2bed2dde..36b137b0d 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -253,4 +253,6 @@ source "drivers/cdx/Kconfig"
+ 
+ source "drivers/resctrl/Kconfig"
+ 
++source "drivers/kernelsu/Kconfig"
++
+ endmenu
+diff --git a/drivers/Makefile b/drivers/Makefile
+index 0841ea851..87c05997c 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -198,3 +198,4 @@ obj-y				+= resctrl/
+ 
+ obj-$(CONFIG_DIBS)		+= dibs/
+ obj-$(CONFIG_S390)		+= s390/
++obj-$(CONFIG_KSU)		+= kernelsu/

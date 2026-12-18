@@ -1,0 +1,14 @@
+# kbuild output of the in-place external module builds
+*.o
+*.ko
+*.mod
+*.mod.c
+*.o.tmp
+*.a
+.*.cmd
+.*.d
+.tmp_*
+Module.symvers
+modules.order
+*.dwo
+*.gcno
