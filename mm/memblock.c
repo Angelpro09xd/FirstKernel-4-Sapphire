@@ -975,6 +975,7 @@ void __init_memblock memblock_free(void *ptr, size_t size)
 	if (ptr)
 		memblock_phys_free(__pa(ptr), size);
 }
+EXPORT_SYMBOL_GPL(memblock_free);
 
 /**
  * memblock_phys_free - free boot memory block
