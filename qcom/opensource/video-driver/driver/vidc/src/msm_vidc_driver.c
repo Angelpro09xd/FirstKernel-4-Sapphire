@@ -4028,6 +4028,12 @@ static int vb2q_init(struct msm_vidc_inst *inst,
 	q->ops = core->vb2_ops;
 	q->mem_ops = core->vb2_mem_ops;
 	q->drv_priv = inst;
+	/*
+	 * vb2 requires a queue lock since 6.18. Buffers are only ever
+	 * dequeued non-blocking, so vb2 never drops it: a private mutex
+	 * keeps the old no-wait behaviour without touching inst->lock.
+	 */
+	q->lock = &inst->vb2q_lock;
 	q->allow_zero_bytesused = 1;
 	q->copy_timestamp = 1;
 	rc = vb2_queue_init(q);
@@ -4051,6 +4057,7 @@ int msm_vidc_vb2_queue_init(struct msm_vidc_inst *inst)
 		return 0;
 	}
 
+	mutex_init(&inst->vb2q_lock);
 	rc = vb2q_init(inst, &inst->vb2q[INPUT_PORT], INPUT_MPLANE);
 	if (rc)
 		goto exit;

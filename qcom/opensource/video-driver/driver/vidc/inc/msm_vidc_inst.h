@@ -114,6 +114,7 @@ struct msm_vidc_inst {
 	enum hfi_layer_encoding_type       hfi_layer_type;
 	bool                               request;
 	struct vb2_queue                   vb2q[MAX_PORT];
+	struct mutex                       vb2q_lock;
 	struct msm_vidc_rectangle          crop;
 	struct msm_vidc_rectangle          compose;
 	struct msm_vidc_power              power;
