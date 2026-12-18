@@ -8549,7 +8549,7 @@ static void smblib_chg_termination_work(struct work_struct *work)
 	smblib_dbg(chg, PR_MISC, "Chg Term WA readings: cc_soc: %d, cc_soc_ref: %d, delay: %d vbat_now %d term_vbat %d\n",
 			val, chg->cc_soc_ref, delay, vbat_now_uv,
 			chg->term_vbat_uv);
-	alarm_start_relative(&chg->chg_termination_alarm, ms_to_ktime(delay));
+	alarm_start_timer(&chg->chg_termination_alarm, ms_to_ktime(delay), true);
 out:
 	vote(chg->awake_votable, CHG_TERMINATION_VOTER, false, 0);
 }
@@ -8859,7 +8859,7 @@ static void smblib_lpd_ra_open_work(struct work_struct *work)
 	}
 
 	/* recheck in 60 seconds */
-	alarm_start_relative(&chg->lpd_recheck_timer, ms_to_ktime(60000));
+	alarm_start_timer(&chg->lpd_recheck_timer, ms_to_ktime(60000), true);
 out:
 	vote(chg->awake_votable, LPD_VOTER, false, 0);
 }

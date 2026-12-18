@@ -6819,7 +6819,7 @@ static int msm_wsa881x_init(struct snd_soc_component *component)
 		wsa881x_set_channel_map(component, &spkleft_ports[0],
 				WSA881X_MAX_SWR_PORTS, &ch_mask[0],
 				&ch_rate[0], NULL);
-		if (dapm->component) {
+		if (snd_soc_dapm_to_component(dapm)) {
 			snd_soc_dapm_ignore_suspend(dapm, "SpkrLeft IN");
 			snd_soc_dapm_ignore_suspend(dapm, "SpkrLeft SPKR");
 		}
@@ -6829,7 +6829,7 @@ static int msm_wsa881x_init(struct snd_soc_component *component)
 		wsa881x_set_channel_map(component, &spkright_ports[0],
 				WSA881X_MAX_SWR_PORTS, &ch_mask[0],
 				&ch_rate[0], NULL);
-		if (dapm->component) {
+		if (snd_soc_dapm_to_component(dapm)) {
 			snd_soc_dapm_ignore_suspend(dapm, "SpkrRight IN");
 			snd_soc_dapm_ignore_suspend(dapm, "SpkrRight SPKR");
 		}

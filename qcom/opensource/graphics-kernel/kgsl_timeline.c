@@ -77,8 +77,9 @@ struct dma_fence *kgsl_timelines_to_fence_array(struct kgsl_device *device,
 		return fence;
 	}
 
+	/* 7.x: no signal-on-any fence arrays, "any" waits for all */
 	array = dma_fence_array_create(count, fences,
-		dma_fence_context_alloc(1), 0, any);
+		dma_fence_context_alloc(1), 0);
 
 	if (array)
 		return &array->base;

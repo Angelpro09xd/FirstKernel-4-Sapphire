@@ -230,7 +230,7 @@ int aqt_irq_init(struct aqt1000 *aqt)
 			     (AQT1000_INTR_CTRL_INT_TYPE_2 + i), 0);
 	}
 
-	aqt->virq = irq_domain_add_linear(NULL, 1, &aqt_domain_ops, aqt);
+	aqt->virq = irq_domain_create_linear(NULL, 1, &aqt_domain_ops, aqt);
 	if (!aqt->virq) {
 		dev_err(aqt->dev, "%s: Failed to add IRQ domain\n", __func__);
 		ret = -EINVAL;

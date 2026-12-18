@@ -1187,6 +1187,7 @@ module_exit(xm_smart_chg_exit);
 
 MODULE_DESCRIPTION("XM SMART CHARGE Driver");
 MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS("IIO_CONSUMER");
 MODULE_SOFTDEP("pre: qpnp-smb5-main");
 /* stock module is built in-tree (no out-of-tree taint) */
 MODULE_INFO(intree, "Y");

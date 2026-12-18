@@ -3017,7 +3017,7 @@ int icnss_thermal_cdev_register(struct device *dev, unsigned long max_state,
 
 	if (of_find_property(dev_node, "#cooling-cells", NULL)) {
 		icnss_tcdev->tcdev = thermal_of_cooling_device_register(
-						dev_node,
+						dev_node, 0,
 						cdev_node_name, icnss_tcdev,
 						&icnss_cooling_ops);
 		if (IS_ERR_OR_NULL(icnss_tcdev->tcdev)) {

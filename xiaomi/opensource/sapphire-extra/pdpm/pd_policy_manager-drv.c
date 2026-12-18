@@ -1463,5 +1463,6 @@ module_exit(usbpd_pm_exit);
 
 MODULE_DESCRIPTION("USB Power Delivery Policy Driver");
 MODULE_LICENSE("GPL v2");
+MODULE_IMPORT_NS("IIO_CONSUMER");
 /* stock module is built in-tree (no out-of-tree taint) */
 MODULE_INFO(intree, "Y");

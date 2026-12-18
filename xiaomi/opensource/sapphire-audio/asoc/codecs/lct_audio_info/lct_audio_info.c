@@ -86,7 +86,7 @@ int lct_audio_info_set_codec_name(const char *codec_name, int count)
 	int max_count = count > AUDIO_INFO_NAME_MAX ? AUDIO_INFO_NAME_MAX : count;
 
 	mutex_lock(&g_audio_info_mutex_lock);
-	strncpy(g_audio_info.codec_name, codec_name, max_count);
+	strscpy_pad(g_audio_info.codec_name, codec_name, max_count);
 	mutex_unlock(&g_audio_info_mutex_lock);
 	return strlen(g_audio_info.codec_name);
 }

@@ -1031,7 +1031,7 @@ static int kgsl_memdesc_file_setup(struct kgsl_memdesc *memdesc, uint64_t size)
 	int ret;
 
 	memdesc->shmem_filp = shmem_file_setup("kgsl-3d0", size,
-			VM_NORESERVE);
+			mk_vma_flags(VMA_NORESERVE_BIT));
 	if (IS_ERR(memdesc->shmem_filp)) {
 		ret = PTR_ERR(memdesc->shmem_filp);
 		pr_err("kgsl: unable to setup shmem file err %d\n",

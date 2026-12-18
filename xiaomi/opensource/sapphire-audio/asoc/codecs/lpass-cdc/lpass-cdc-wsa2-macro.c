@@ -3583,7 +3583,7 @@ static int lpass_cdc_wsa2_macro_init(struct snd_soc_component *component)
 		return ret;
 	}
 
-	ret = snd_soc_dapm_new_widgets(dapm->card);
+	ret = snd_soc_dapm_new_widgets(snd_soc_dapm_to_card(dapm));
 	if (ret < 0) {
 		dev_err(wsa2_dev, "%s: Failed to add widgets\n", __func__);
 		return ret;
@@ -3930,7 +3930,7 @@ static int lpass_cdc_wsa2_macro_probe(struct platform_device *pdev)
 		} else {
 			wsa2_priv->thermal_max_state = thermal_max_state;
 		}
-		wsa2_priv->tcdev = devm_thermal_of_cooling_device_register(
+		wsa2_priv->tcdev = devm_thermal_of_child_cooling_device_register(
 						&pdev->dev,
 						wsa2_priv->dev->of_node,
 						"wsa2", wsa2_priv,

@@ -60,7 +60,7 @@
 struct dp_drm_mst_fw_helper_ops {
 	int (*calc_pbn_mode)(struct dp_display_mode *dp_mode);
 	int (*find_vcpi_slots)(struct drm_dp_mst_topology_mgr *mgr, int pbn);
-	int (*atomic_find_vcpi_slots)(struct drm_atomic_state *state,
+	int (*atomic_find_vcpi_slots)(struct drm_atomic_commit *state,
 				  struct drm_dp_mst_topology_mgr *mgr,
 				  struct drm_dp_mst_port *port,
 				  int pbn, int pbn_div);
@@ -80,7 +80,7 @@ struct dp_drm_mst_fw_helper_ops {
 		struct drm_dp_mst_port *port);
 	int (*topology_mgr_set_mst)(struct drm_dp_mst_topology_mgr *mgr,
 		bool mst_state);
-	int (*atomic_release_vcpi_slots)(struct drm_atomic_state *state,
+	int (*atomic_release_vcpi_slots)(struct drm_atomic_commit *state,
 				     struct drm_dp_mst_topology_mgr *mgr,
 				     struct drm_dp_mst_port *port);
 	void (*get_vcpi_info)(struct drm_dp_mst_topology_mgr *mgr,
@@ -187,7 +187,7 @@ static const struct drm_private_state_funcs dp_mst_bridge_state_funcs = {
 };
 
 static struct dp_mst_bridge_state *dp_mst_get_bridge_atomic_state(
-		struct drm_atomic_state *state, struct dp_mst_bridge *bridge)
+		struct drm_atomic_commit *state, struct dp_mst_bridge *bridge)
 {
 	struct drm_device *dev = bridge->base.dev;
 
@@ -352,7 +352,7 @@ end:
 	return ret;
 }
 
-static int _dp_mst_compute_config(struct drm_atomic_state *state,
+static int _dp_mst_compute_config(struct drm_atomic_commit *state,
 		struct dp_mst_private *mst, struct drm_connector *connector,
 		struct dp_display_mode *mode)
 {
@@ -1161,7 +1161,7 @@ end:
 }
 
 static int dp_mst_connector_atomic_check(struct drm_connector *connector,
-		void *display, struct drm_atomic_state *state)
+		void *display, struct drm_atomic_commit *state)
 {
 	int rc = 0, slots, i;
 	struct drm_connector_state *old_conn_state;

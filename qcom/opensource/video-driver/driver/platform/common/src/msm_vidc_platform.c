@@ -161,8 +161,6 @@ static void k618_vb2_wait_nop(struct vb2_queue *q)
 }
 
 static struct vb2_ops msm_vb2_ops = {
-	.wait_prepare                   = k618_vb2_wait_nop,
-	.wait_finish                    = k618_vb2_wait_nop,
 	.queue_setup                    = msm_vidc_queue_setup,
 	.start_streaming                = msm_vidc_start_streaming,
 	.buf_queue                      = msm_vidc_buf_queue,

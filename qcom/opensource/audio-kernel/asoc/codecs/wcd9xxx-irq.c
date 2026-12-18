@@ -710,7 +710,7 @@ wcd9xxx_irq_add_domain(struct device_node *node,
 	 * Use irq_domain_simple_ops that has irq_domain_simple_map and
 	 * irq_domain_xlate_onetwocell.
 	 */
-	data->domain = irq_domain_add_linear(node, WCD9XXX_MAX_NUM_IRQS,
+	data->domain = irq_domain_create_linear(of_fwnode_handle(node), WCD9XXX_MAX_NUM_IRQS,
 					     &irq_domain_simple_ops, data);
 	if (!data->domain) {
 		kfree(data);

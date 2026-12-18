@@ -41,6 +41,20 @@
 #include <linux/of_address.h>
 #include <linux/kthread.h>
 #include <uapi/linux/sched/types.h>
+#include <drm/drm_fb_helper.h>
+#ifndef CONFIG_DRM_FBDEV_EMULATION
+/* 7.x has no stubs for these without fbdev emulation */
+static inline int drm_fb_helper_hotplug_event(struct drm_fb_helper *fb_helper)
+{
+	return 0;
+}
+
+static inline int drm_fb_helper_restore_fbdev_mode_unlocked(struct drm_fb_helper *fb_helper,
+							    bool force)
+{
+	return 0;
+}
+#endif
 #include <drm/drm_of.h>
 #include <drm/drm_ioctl.h>
 #include <drm/drm_vblank.h>
@@ -149,7 +163,7 @@ static void msm_drm_display_thread_priority_worker(struct kthread_work *work)
  * Zero for success or -errorno.
  */
 int msm_atomic_check(struct drm_device *dev,
-			    struct drm_atomic_state *state)
+			    struct drm_atomic_commit *state)
 {
 	struct msm_drm_private *priv;
 
@@ -1178,7 +1192,7 @@ static void msm_lastclose(struct drm_device *dev)
 				priv->pending_crtcs);
 
 	if (priv->fbdev) {
-		rc = drm_fb_helper_restore_fbdev_mode_unlocked(priv->fbdev);
+		rc = drm_fb_helper_restore_fbdev_mode_unlocked(priv->fbdev, false);
 		if (rc)
 			DRM_ERROR("restore FBDEV mode failed: %d\n", rc);
 	} else if (kms && kms->client.dev) {

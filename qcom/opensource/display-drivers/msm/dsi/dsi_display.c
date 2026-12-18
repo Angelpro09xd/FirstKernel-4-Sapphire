@@ -6869,7 +6869,7 @@ static enum drm_mode_status dsi_display_drm_ext_mode_valid(
 
 static int dsi_display_drm_ext_atomic_check(struct drm_connector *connector,
 		void *disp,
-		struct drm_atomic_state *state)
+		struct drm_atomic_commit *state)
 {
 	struct dsi_display *display = disp;
 	struct drm_connector_state *c_state;

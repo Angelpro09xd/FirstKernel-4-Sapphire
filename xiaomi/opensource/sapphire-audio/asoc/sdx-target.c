@@ -912,7 +912,7 @@ static int msm_int_audrx_init(struct snd_soc_pcm_runtime *rtd)
 			WSA881X_MAX_SWR_PORTS, &ch_mask[0],
 	                &ch_rate[0], &spkleft_port_types[0]);
 
-		if (dapm->component) {
+		if (snd_soc_dapm_to_component(dapm)) {
 			snd_soc_dapm_ignore_suspend(dapm, "SpkrLeft IN");
 			snd_soc_dapm_ignore_suspend(dapm, "SpkrLeft SPKR");
 		}
@@ -935,7 +935,7 @@ static int msm_int_audrx_init(struct snd_soc_pcm_runtime *rtd)
 			WSA881X_MAX_SWR_PORTS, &ch_mask[0],
 			&ch_rate[0], &spkright_port_types[0]);
 
-		if (dapm->component) {
+		if (snd_soc_dapm_to_component(dapm)) {
 			snd_soc_dapm_ignore_suspend(dapm, "SpkrRight IN");
 			snd_soc_dapm_ignore_suspend(dapm, "SpkrRight SPKR");
 		}

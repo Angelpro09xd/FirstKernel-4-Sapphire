@@ -907,13 +907,13 @@ static inline int sde_crtc_get_secure_level(struct drm_crtc *crtc,
 }
 
 /** sde_crtc_atomic_check_has_modeset - checks if the new_crtc_state in the
- *	drm_atomic_state has a modeset
- * @state : pointer to drm_atomic_state
+ *	drm_atomic_commit has a modeset
+ * @state : pointer to drm_atomic_commit
  * @crtc : Pointer to drm crtc structure
  * Returns true if crtc has modeset
  */
 static inline bool sde_crtc_atomic_check_has_modeset(
-	struct drm_atomic_state *state, struct drm_crtc *crtc)
+	struct drm_atomic_commit *state, struct drm_crtc *crtc)
 {
 	struct drm_crtc_state *crtc_state;
 

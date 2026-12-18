@@ -5,6 +5,7 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/clk-round-compat.h>
 #include <linux/err.h>
 #include <linux/iopoll.h>
 #include <linux/delay.h>
@@ -834,18 +835,22 @@ static unsigned long dsi_pll_pclk_recalc_rate(struct clk_hw *hw,
 	return pclk_rate;
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(dsi_pll_byteclk_round_rate)
+
 static const struct clk_ops pll_byteclk_ops = {
 	.recalc_rate = dsi_pll_byteclk_recalc_rate,
 	.set_rate = dsi_pll_set_rate_stub,
-	.round_rate = dsi_pll_byteclk_round_rate,
+	.determine_rate = dsi_pll_byteclk_round_rate_determine,
 	.prepare = dsi_pll_prepare_stub,
 	.unprepare = dsi_pll_unprepare_stub,
 };
 
+CLK_ROUND_RATE_TO_DETERMINE(dsi_pll_pclk_round_rate)
+
 static const struct clk_ops pll_pclk_ops = {
 	.recalc_rate = dsi_pll_pclk_recalc_rate,
 	.set_rate = dsi_pll_set_rate_stub,
-	.round_rate = dsi_pll_pclk_round_rate,
+	.determine_rate = dsi_pll_pclk_round_rate_determine,
 	.prepare = dsi_pll_prepare_stub,
 	.unprepare = dsi_pll_unprepare_stub,
 };

@@ -28,6 +28,8 @@
 #include <linux/delay.h>
 #include <linux/timer.h>
 #include <linux/jiffies.h>
+#include <linux/hrtimer.h>
+#include <linux/hrtimer_bases.h>
 #include <qdf_types.h>
 #include <i_qdf_trace.h>
 

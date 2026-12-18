@@ -1153,7 +1153,7 @@ static int fts_read_file(char *file_name, u8 **file_buf)
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 4, 0))
     filp = filp_open(file_path, O_RDONLY, 0);
 #else
-    filp = filp_open_block(file_path, O_RDONLY, 0);
+    filp = filp_open(file_path, O_RDONLY, 0);
 #endif
     if (IS_ERR(filp)) {
         FTS_ERROR("open %s file fail", file_path);

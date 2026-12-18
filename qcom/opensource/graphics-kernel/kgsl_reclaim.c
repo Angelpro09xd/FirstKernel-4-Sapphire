@@ -292,7 +292,6 @@ static u32 kgsl_reclaim_process(struct kgsl_process_private *process,
 				remaining--;
 			}
 
-			reclaim_shmem_address_space(memdesc->shmem_filp->f_mapping);
 			memdesc->priv |= KGSL_MEMDESC_RECLAIMED;
 			trace_kgsl_reclaim_memdesc(entry, true);
 		}

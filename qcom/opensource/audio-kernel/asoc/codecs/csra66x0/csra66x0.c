@@ -915,12 +915,12 @@ static int csra66x0_soc_probe(struct snd_soc_component *component)
 
 		/* master slave config */
 		csra66x0_msconfig(csra66x0);
-		if (dapm->component) {
-			strscpy(name, dapm->component->name_prefix,
+		if (snd_soc_dapm_to_component(dapm)) {
+			strscpy(name, snd_soc_dapm_to_component(dapm)->name_prefix,
 					sizeof(name));
 			strlcat(name, " IN", sizeof(name));
 			snd_soc_dapm_ignore_suspend(dapm, name);
-			strscpy(name, dapm->component->name_prefix,
+			strscpy(name, snd_soc_dapm_to_component(dapm)->name_prefix,
 					sizeof(name));
 			strlcat(name, " SPKR", sizeof(name));
 			snd_soc_dapm_ignore_suspend(dapm, name);

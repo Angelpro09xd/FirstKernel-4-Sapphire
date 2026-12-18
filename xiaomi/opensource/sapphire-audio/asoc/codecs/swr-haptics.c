@@ -469,7 +469,7 @@ static int haptics_comp_probe(struct snd_soc_component *component)
 	snd_soc_component_init_regmap(component, swr_hap->regmap);
 
 	dapm = snd_soc_component_get_dapm(component);
-	if (dapm && dapm->component) {
+	if (dapm && snd_soc_dapm_to_component(dapm)) {
 		snd_soc_dapm_ignore_suspend(dapm, "HAP_IN");
 		snd_soc_dapm_ignore_suspend(dapm, "HAP_OUT");
 	}

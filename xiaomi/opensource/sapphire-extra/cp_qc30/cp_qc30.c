@@ -1336,5 +1336,6 @@ module_exit(cp_qc30_exit);
 MODULE_AUTHOR("Fei Jiang<jiangfei1@xiaomi.com>");
 MODULE_DESCRIPTION("Xiaomi cp qc30");
 MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS("IIO_CONSUMER");
 /* stock module is built in-tree (no out-of-tree taint) */
 MODULE_INFO(intree, "Y");

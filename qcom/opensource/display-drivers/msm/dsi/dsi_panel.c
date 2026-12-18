@@ -31,6 +31,20 @@ MODULE_PARM_DESC(k618_bl_level, "brightness to set when the panel comes up (0: l
 #include "sde_dsc_helper.h"
 #include "sde_vdc_helper.h"
 
+static void k73_drm_panel_init(struct drm_panel *panel, struct device *dev,
+			       const struct drm_panel_funcs *funcs,
+			       int connector_type)
+{
+	INIT_LIST_HEAD(&panel->list);
+	INIT_LIST_HEAD(&panel->followers);
+	mutex_init(&panel->follower_lock);
+	panel->dev = dev;
+	panel->funcs = funcs;
+	panel->connector_type = connector_type;
+	/* embedded, never freed through the refcount */
+	kref_init(&panel->refcount);
+}
+
 #ifdef OPLUS_FEATURE_DISPLAY
 #include <soc/oplus/system/boot_mode.h>
 #include "../oplus/oplus_display_private_api.h"
@@ -6010,7 +6024,7 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	}
 
 	panel->power_mode = SDE_MODE_DPMS_OFF;
-	drm_panel_init(&panel->drm_panel, &panel->mipi_device.dev,
+	k73_drm_panel_init(&panel->drm_panel, &panel->mipi_device.dev,
 			NULL, DRM_MODE_CONNECTOR_DSI);
 	panel->mipi_device.dev.of_node = of_node;
 

@@ -19,6 +19,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/clk-round-compat.h>
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/iopoll.h>
@@ -702,14 +703,18 @@ static long dp_pll_vco_div_clk_round(struct clk_hw *hw, unsigned long rate,
 	return dp_pll_vco_div_clk_recalc_rate(hw, *parent_rate);
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(dp_pll_link_clk_round)
+
 static const struct clk_ops pll_link_clk_ops = {
 	.recalc_rate = dp_pll_link_clk_recalc_rate,
-	.round_rate = dp_pll_link_clk_round,
+	.determine_rate = dp_pll_link_clk_round_determine,
 };
+
+CLK_ROUND_RATE_TO_DETERMINE(dp_pll_vco_div_clk_round)
 
 static const struct clk_ops pll_vco_div_clk_ops = {
 	.recalc_rate = dp_pll_vco_div_clk_recalc_rate,
-	.round_rate = dp_pll_vco_div_clk_round,
+	.determine_rate = dp_pll_vco_div_clk_round_determine,
 };
 
 static struct dp_pll_vco_clk dp_phy_pll_clks[DP_PLL_NUM_CLKS] = {

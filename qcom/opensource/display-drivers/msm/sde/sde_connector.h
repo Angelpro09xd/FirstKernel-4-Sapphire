@@ -327,7 +327,7 @@ struct sde_connector_ops {
 	 */
 	int (*atomic_check)(struct drm_connector *connector,
 			void *display,
-			struct drm_atomic_state *state);
+			struct drm_atomic_commit *state);
 
 	/**
 	 * pre_destroy - handle pre destroy operations for the connector
@@ -745,7 +745,7 @@ struct dc_apollo_pcc_sync {
  * @dyn_hdr_meta: Dynamic HDR metadata payload and state tracking
  * @msm_mode: struct containing drm_mode and downstream private variables
  * @old_topology_name: topology of previous atomic state. remove this in later
- *	kernel versions which provide drm_atomic_state old_state pointers
+ *	kernel versions which provide drm_atomic_commit old_state pointers
  * @cont_splash_populated: State was populated as part of cont. splash
  * @dnsc_blur_count: Number of downscale blur blocks used
  * @dnsc_blur_cfg: Configs for the downscale blur block
@@ -953,7 +953,7 @@ static inline void sde_connector_get_dnsc_blur_io_res(struct drm_connector_state
  * Returns: Zero on success
  */
 int sde_connector_set_property_for_commit(struct drm_connector *connector,
-		struct drm_atomic_state *atomic_state,
+		struct drm_atomic_commit *atomic_state,
 		uint32_t property_idx, uint64_t value);
 
 /**

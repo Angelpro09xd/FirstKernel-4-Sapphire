@@ -345,7 +345,7 @@ static const struct irq_domain_ops msi_domain_ops = {
 
 static int qcom_msi_alloc_domains(struct qcom_msi *msi)
 {
-	msi->inner_domain = irq_domain_create_linear(of_fwnode_handle(NULL), msi->nr_virqs,
+	msi->inner_domain = irq_domain_create_linear(NULL, msi->nr_virqs,
 						&msi_domain_ops, msi);
 	if (!msi->inner_domain) {
 		dev_err(msi->dev, "failed to create IRQ inner domain\n");

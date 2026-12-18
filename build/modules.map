@@ -12,7 +12,6 @@ msm_kgsl.ko graphics
 9pnet_fd.ko kernel
 aqc111.ko kernel
 asix.ko kernel
-aux-hpd-bridge.ko kernel
 ax88179_178a.ko kernel
 block2mtd.ko kernel
 bluetooth.ko kernel
@@ -39,7 +38,6 @@ dwc_pcie_pmu.ko kernel
 ehset.ko kernel
 ftdi_sio.ko kernel
 gnss.ko kernel
-gzvm.ko kernel
 hci_uart.ko kernel
 hidp.ko kernel
 icc-smd-rpm.ko kernel
@@ -80,7 +78,6 @@ pppox.ko kernel
 pps_core.ko kernel
 pptp.ko kernel
 ptp.ko kernel
-pwrseq-core.ko kernel
 qcom-apcs-ipc-mailbox.ko kernel
 qcom_smd-regulator.ko kernel
 qnoc-sm6115.ko kernel

@@ -1641,16 +1641,16 @@ static void generate_xm_charge_uvent(struct work_struct *work)
 		return;
 
 	soc_decimal_show(&chip->qcom_batt_class, NULL, prop_buf);
-	strncpy(uevent_string[0] + 25, prop_buf, MAX_UEVENT_LENGTH - 25);
+	strscpy_pad(uevent_string[0] + 25, prop_buf, MAX_UEVENT_LENGTH - 25);
 
 	soc_decimal_rate_show(&chip->qcom_batt_class, NULL, prop_buf);
-	strncpy(uevent_string[1] + 30, prop_buf, MAX_UEVENT_LENGTH - 30);
+	strscpy_pad(uevent_string[1] + 30, prop_buf, MAX_UEVENT_LENGTH - 30);
 
 	quick_charge_type_show(&chip->qcom_batt_class, NULL, prop_buf);
-	strncpy(uevent_string[2] + 31, prop_buf, MAX_UEVENT_LENGTH - 31);
+	strscpy_pad(uevent_string[2] + 31, prop_buf, MAX_UEVENT_LENGTH - 31);
 
 	shutdown_delay_show(&chip->qcom_batt_class, NULL, prop_buf);
-	strncpy(uevent_string[3] + 28, prop_buf, MAX_UEVENT_LENGTH - 28);
+	strscpy_pad(uevent_string[3] + 28, prop_buf, MAX_UEVENT_LENGTH - 28);
 
 	pr_err("uevent test : %s %s count=%d\n", envp[2], envp[3], count);
 

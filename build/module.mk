@@ -19,6 +19,7 @@ SOC     := $(MODROOT)/qcom/opensource/soc
 TP      := $(MODROOT)/qcom/opensource
 XM      := $(MODROOT)/xiaomi/opensource
 TPCONF  := $(MODROOT)/build/tp-autoconf.h
+K73CONF := $(MODROOT)/build/k73-compat.h
 
 KMAKE = $(MAKE) -C $(KDIR) M=$(SELF) ARCH=arm64 LLVM=1 LLVM_IAS=1
 
@@ -63,17 +64,17 @@ incs = $(foreach i,$(1),-I$(i))
 TP_COMMON = KERNEL_SRC=$(KDIR) KERNEL_ROOT=$(KDIR) CONFIG_ARCH_KHAJE=y \
 	KBUILD_EXTRA_SYMBOLS="$(call tp_prev,$(SAPPHIRE_MOD))" \
 	NOSTDINC_FLAGS="-nostdinc -I$(SOC)/include -I$(SOC)/include/uapi $(call incs,$(TP_INCS))" \
-	KCFLAGS="-Wno-error -include $(TPCONF) $(TP_UFLAGS) $(TP_DEFS)"
+	KCFLAGS="-include $(K73CONF) -Wno-error -include $(TPCONF) $(TP_UFLAGS) $(TP_DEFS)"
 
 ifeq ($(SAPPHIRE_MOD),soc)
 ARGS = NOSTDINC_FLAGS="-nostdinc -I$(SOC)/include -I$(SOC)/include/uapi -I$(SOC)/arch/arm64/include" \
 	KCFLAGS="-Wno-error -Werror=incompatible-function-pointer-types -include $(SOC)/gen/autoconf_vendor.h -I$(KDIR) -Wno-missing-prototypes -Wno-missing-declarations"
 else ifeq ($(SAPPHIRE_MOD),tapas-extra)
 ARGS = SOC=$(SOC) KBUILD_EXTRA_SYMBOLS="$(SOC)/Module.symvers" \
-	KCFLAGS="-Werror=incompatible-function-pointer-types"
+	KCFLAGS="-include $(K73CONF) -Werror=incompatible-function-pointer-types"
 else ifeq ($(SAPPHIRE_MOD),adsprpc)
 ARGS = SOC=$(SOC) KBUILD_EXTRA_SYMBOLS="$(SOC)/Module.symvers" \
-	KCFLAGS="-Werror=incompatible-function-pointer-types -include $(TPCONF)"
+	KCFLAGS="-include $(K73CONF) -Werror=incompatible-function-pointer-types -include $(TPCONF)"
 else ifeq ($(SAPPHIRE_MOD),touch)
 TP_INCS = $(TP)/touch-drivers/include
 TP_DEFS = -DCONFIG_ARCH_KHAJE=1 -DCONFIG_MSM_TOUCH=1
@@ -96,7 +97,7 @@ TP_DEFS = -DCONFIG_ARCH_KHAJE=1
 ARGS = $(TP_COMMON) MMRM_ROOT=$(SELF) CONFIG_MSM_MMRM=m
 else ifeq ($(SAPPHIRE_MOD),display)
 TP_INCS = $(SMINC) $(TP)/mm-drivers/msm_ext_display/include
-TP_DEFS = -DCONFIG_ARCH_KHAJE=1 -DCONFIG_DRM_MSM=1
+TP_DEFS = -DCONFIG_ARCH_KHAJE=1 -DCONFIG_DRM_MSM=1 -include drm/drm_print.h
 ARGS = $(TP_COMMON) DISPLAY_ROOT=$(SELF) CONFIG_DRM_MSM=m CONFIG_DRM_OPLUS=n CONFIG_DRM_OPLUS_NOTIFY=n
 else ifeq ($(SAPPHIRE_MOD),graphics)
 TP_INCS = $(MMINC)
@@ -132,28 +133,28 @@ ARGS = $(TP_COMMON) WLAN_ROOT=$(SELF) WLAN_COMMON_ROOT=../qca-wifi-host-cmn MODN
 	CONFIG_ICNSS2=m CONFIG_QCA_CLD_WLAN=m
 else ifeq ($(SAPPHIRE_MOD),sapphire-extra)
 ARGS = SOC=$(SOC) SX=$(SELF) KBUILD_EXTRA_SYMBOLS="$(SOC)/Module.symvers" \
-	KCFLAGS="-Werror=incompatible-function-pointer-types"
+	KCFLAGS="-include $(K73CONF) -Werror=incompatible-function-pointer-types"
 else ifeq ($(SAPPHIRE_MOD),sapphire-auth)
 ARGS = SOC=$(SOC) SX=$(SELF) \
 	KBUILD_EXTRA_SYMBOLS="$(SOC)/Module.symvers $(XM)/sapphire-extra/Module.symvers" \
-	KCFLAGS="-Werror=incompatible-function-pointer-types -I$(XM)/sapphire-extra/include -I$(SOC)/include -I$(SOC)/include/uapi -Wno-missing-prototypes -Wno-missing-declarations -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-error -Wno-format -Wno-strict-prototypes -Wno-format-insufficient-args"
+	KCFLAGS="-include $(K73CONF) -Werror=incompatible-function-pointer-types -I$(XM)/sapphire-extra/include -I$(SOC)/include -I$(SOC)/include/uapi -Wno-missing-prototypes -Wno-missing-declarations -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-error -Wno-format -Wno-strict-prototypes -Wno-format-insufficient-args"
 else ifeq ($(SAPPHIRE_MOD),sapphire-camera)
 ARGS = KERNEL_SRC=$(KDIR) KERNEL_ROOT=$(KDIR) CONFIG_ARCH_KHAJE=y \
 	KBUILD_EXTRA_SYMBOLS="$(call tp_except,camera)" \
 	NOSTDINC_FLAGS="-nostdinc -I$(SOC)/include -I$(SOC)/include/uapi $(call incs,$(SMINC))" \
-	KCFLAGS="-Wno-error -include $(TPCONF) $(TP_UFLAGS) -DCONFIG_ARCH_KHAJE=1 -DCONFIG_ARCH_BENGAL=1" \
+	KCFLAGS="-include $(K73CONF) -Wno-error -include $(TPCONF) $(TP_UFLAGS) -DCONFIG_ARCH_KHAJE=1 -DCONFIG_ARCH_BENGAL=1" \
 	CAMERA_KERNEL_ROOT=$(SELF) MODNAME=camera CONFIG_ARCH_BENGAL=y
 else ifeq ($(SAPPHIRE_MOD),sapphire-audio)
 ARGS = KERNEL_SRC=$(KDIR) KERNEL_ROOT=$(KDIR) CONFIG_ARCH_KHAJE=y \
 	KBUILD_EXTRA_SYMBOLS="$(call tp_except,audio)" \
 	NOSTDINC_FLAGS="-nostdinc -I$(SOC)/include -I$(SOC)/include/uapi $(call incs,$(MMINC))" \
-	KCFLAGS="-Wno-error -include $(TPCONF) $(TP_UFLAGS) -DCONFIG_ARCH_KHAJE=1" \
+	KCFLAGS="-include $(K73CONF) -Wno-error -include $(TPCONF) $(TP_UFLAGS) -DCONFIG_ARCH_KHAJE=1" \
 	AUDIO_ROOT=$(SELF) MODNAME=audio_dlkm
 else ifeq ($(SAPPHIRE_MOD),sapphire-ipa)
 ARGS = IPA_ROOT=$(SELF) KERNEL_SRC=$(KDIR) KERNEL_ROOT=$(KDIR) CONFIG_ARCH_KHAJE=y \
 	KBUILD_EXTRA_SYMBOLS="$(call tp_except,audio)" \
 	NOSTDINC_FLAGS="-nostdinc -I$(SELF)/include -I$(SELF)/include/uapi -I$(SOC)/include -I$(SOC)/include/uapi $(call incs,$(MMINC))" \
-	KCFLAGS="-Wno-error -include $(TPCONF) $(TP_UFLAGS) -DCONFIG_ARCH_KHAJE=1"
+	KCFLAGS="-include $(K73CONF) -Wno-error -include $(TPCONF) $(TP_UFLAGS) -DCONFIG_ARCH_KHAJE=1"
 else
 $(error unknown SAPPHIRE_MOD '$(SAPPHIRE_MOD)')
 endif

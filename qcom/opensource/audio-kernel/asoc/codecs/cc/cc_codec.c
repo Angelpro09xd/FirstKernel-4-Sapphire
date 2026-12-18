@@ -2476,7 +2476,7 @@ static int cc_soc_codec_probe(struct snd_soc_component *component)
 		return ret;
 	}
 
-	ret = snd_soc_dapm_new_widgets(dapm->card);
+	ret = snd_soc_dapm_new_widgets(snd_soc_dapm_to_card(dapm));
 	if (ret < 0) {
 		dev_err(dev, "%s: failed to add widgets, ret:%d\n",
 				__func__, ret);

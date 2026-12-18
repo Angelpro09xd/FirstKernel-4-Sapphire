@@ -513,7 +513,7 @@ void dp_connector_post_open(struct drm_connector *connector, void *display)
 
 int dp_connector_atomic_check(struct drm_connector *connector,
 	void *display,
-	struct drm_atomic_state *a_state)
+	struct drm_atomic_commit *a_state)
 {
 	struct sde_connector *sde_conn;
 	struct drm_connector_state *old_state;

@@ -1526,7 +1526,7 @@ static int smb5_register_cooler(struct power_supply *psy)
 				POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT) {
 			if (psy->dev.parent)
 				psy->tcd = thermal_of_cooling_device_register(
-						dev_of_node(psy->dev.parent),
+						dev_of_node(psy->dev.parent), 0,
 						(char *)psy->desc->name,
 						psy, &psy_tcd_ops);
 			else
@@ -3458,3 +3458,4 @@ module_platform_driver(smb5_driver);
 
 MODULE_DESCRIPTION("QPNP SMB5 Charger Driver");
 MODULE_LICENSE("GPL v2");
+MODULE_IMPORT_NS("IIO_CONSUMER");

@@ -7,7 +7,7 @@
 #ifndef __KGSL_PWRSCALE_H
 #define __KGSL_PWRSCALE_H
 
-#include "governor.h"
+#include <linux/devfreq-governor.h>
 #include "kgsl_pwrctrl.h"
 #include "msm_adreno_devfreq.h"
 
