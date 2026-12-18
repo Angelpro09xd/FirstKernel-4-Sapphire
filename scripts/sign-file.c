@@ -287,6 +287,11 @@ int main(int argc, char **argv)
 		cms = CMS_sign(NULL, NULL, NULL, NULL, flags);
 		ERR(!cms, "CMS_sign");
 
+#ifdef OPENSSL_IS_BORINGSSL
+		/* Older BoringSSL rejects CMS_PARTIAL in CMS_add1_signer() */
+		flags &= ~CMS_PARTIAL;
+#endif
+
 		ERR(!CMS_add1_signer(cms, x509, private_key, digest_algo, flags),
 		    "CMS_add1_signer");
 		ERR(CMS_final(cms, bm, NULL, flags) != 1,
