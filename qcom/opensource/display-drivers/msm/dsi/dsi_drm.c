@@ -773,6 +773,10 @@ static void dsi_bridge_atomic_post_disable(struct drm_bridge *bridge,
 }
 
 static const struct drm_bridge_funcs dsi_bridge_ops = {
+	/* drm_bridge_attach() creates the bridge state since 6.19 */
+	.atomic_create_state    = drm_atomic_helper_bridge_create_state,
+	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+	.atomic_destroy_state   = drm_atomic_helper_bridge_destroy_state,
 	.attach       = dsi_bridge_attach,
 	.mode_fixup   = dsi_bridge_mode_fixup,
 	.atomic_pre_enable   = dsi_bridge_atomic_pre_enable,
@@ -1455,34 +1459,32 @@ struct dsi_bridge *dsi_drm_bridge_init(struct dsi_display *display,
 	int rc = 0;
 	struct dsi_bridge *bridge;
 
-	bridge = kzalloc(sizeof(*bridge), GFP_KERNEL);
-	if (!bridge) {
-		rc = -ENOMEM;
+	/* Bridges must be refcounted containers since 6.17 */
+	bridge = devm_drm_bridge_alloc(dev->dev, struct dsi_bridge, base,
+				       &dsi_bridge_ops);
+	if (IS_ERR(bridge)) {
+		rc = PTR_ERR(bridge);
 		goto error;
 	}
 
 	bridge->display = display;
-	bridge->base.funcs = &dsi_bridge_ops;
 	bridge->base.encoder = encoder;
-	kref_init(&bridge->base.refcount);	/* k618: display 2, the driver's own reference */
 
 	rc = drm_bridge_attach(encoder, &bridge->base, NULL,
 				DRM_BRIDGE_ATTACH_NO_CONNECTOR);
 	if (rc) {
 		DSI_ERR("failed to attach bridge, rc=%d\n", rc);
-		goto error_free_bridge;
+		goto error;
 	}
 
 	return bridge;
-error_free_bridge:
-	kfree(bridge);
 error:
 	return ERR_PTR(rc);
 }
 
 void dsi_drm_bridge_cleanup(struct dsi_bridge *bridge)
 {
-	kfree(bridge);
+	/* devm_drm_bridge_alloc() drops the last reference */
 }
 
 static bool is_valid_poms_switch(struct dsi_display_mode *mode_a,

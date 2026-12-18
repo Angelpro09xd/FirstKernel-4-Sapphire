@@ -296,6 +296,10 @@ end:
 }
 
 static const struct drm_bridge_funcs dp_bridge_ops = {
+	/* drm_bridge_attach() creates the bridge state since 6.19 */
+	.atomic_create_state    = drm_atomic_helper_bridge_create_state,
+	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+	.atomic_destroy_state   = drm_atomic_helper_bridge_destroy_state,
 	.attach       = dp_bridge_attach,
 	.mode_fixup   = dp_bridge_mode_fixup,
 	.pre_enable   = dp_bridge_pre_enable,
