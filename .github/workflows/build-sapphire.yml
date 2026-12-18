@@ -19,6 +19,10 @@ on:
         required: false
         default: "-FirstKernel"
         type: string
+  # workflow_dispatch only shows up once the workflow is on the default branch,
+  # so pushes to the CI branch build too (both variants, default settings)
+  push:
+    branches: [FirstKernel-7.3-CI]
 
 jobs:
   matrix:
@@ -28,7 +32,7 @@ jobs:
     steps:
       - id: m
         run: |
-          case "${{ inputs.variant }}" in
+          case "${{ inputs.variant || 'both' }}" in
             both) echo 'variants=["sukisu","noksu"]' >> "$GITHUB_OUTPUT" ;;
             *)    echo 'variants=["${{ inputs.variant }}"]' >> "$GITHUB_OUTPUT" ;;
           esac
@@ -56,8 +60,8 @@ jobs:
         env:
           STAGE: kernel
           VARIANT: ${{ matrix.variant }}
-          SUKISU_REF: ${{ inputs.sukisu_ref }}
-          LOCALVERSION: ${{ inputs.localversion }}
+          SUKISU_REF: ${{ inputs.sukisu_ref || 'main' }}
+          LOCALVERSION: ${{ github.event_name == 'push' && '-FirstKernel' || inputs.localversion }}
         run: |
           bash ws/ci/build.sh
           tar -I 'zstd -3 -T0' -C ws -cf out.tar.zst out $( [ -d ws/SukiSU-Ultra ] && echo SukiSU-Ultra )
@@ -90,8 +94,8 @@ jobs:
         env:
           STAGE: modules
           VARIANT: ${{ matrix.variant }}
-          SUKISU_REF: ${{ inputs.sukisu_ref }}
-          LOCALVERSION: ${{ inputs.localversion }}
+          SUKISU_REF: ${{ inputs.sukisu_ref || 'main' }}
+          LOCALVERSION: ${{ github.event_name == 'push' && '-FirstKernel' || inputs.localversion }}
         run: |
           tar -I zstd -C ws -xf out.tar.zst && rm -f out.tar.zst
           # the kernel tree must look like the one the out/ dir was built from
