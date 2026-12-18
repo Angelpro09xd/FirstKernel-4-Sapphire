@@ -327,7 +327,7 @@ static void __tcpc_enable_wakeup_timer(struct tcpc_device *tcpc, bool en)
 		}
 #endif  /* CONFIG_TYPEC_WAKEUP_ONCE_LOW_DUTY */
 
-		alarm_start_relative(&tcpc->wake_up_timer, ktime_set(tout, 0));
+		alarm_start_timer(&tcpc->wake_up_timer, ktime_set(tout, 0), true);
 	} else
 		alarm_cancel(&tcpc->wake_up_timer);
 }

@@ -503,9 +503,15 @@ static int ucsi_qti_read_message_in(struct ucsi *ucsi, void *val,
  * one waits for the PMIC's acknowledgement of the write)
  */
 static int ucsi_qti_sync_control_618(struct ucsi *ucsi, u64 command, u32 *cci,
-				     void *data, size_t size)
+				     void *data, size_t size, void *msg_out,
+				     size_t msg_out_size)
 {
-	int ret = ucsi_qti_sync_control(ucsi, command);
+	int ret;
+
+	if (msg_out && msg_out_size)
+		return -EOPNOTSUPP;
+
+	ret = ucsi_qti_sync_control(ucsi, command);
 
 	if (!ret && cci)
 		ret = ucsi_qti_read_cci(ucsi, cci);

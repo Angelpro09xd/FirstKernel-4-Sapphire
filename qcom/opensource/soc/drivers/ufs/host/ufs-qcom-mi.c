@@ -156,30 +156,35 @@ static void k618_mon_add(struct k618_mon_stat *s, u64 lat)
 		s->max = lat;
 }
 
-static void k618_mon_send(void *data, struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
+/* 7.x: the UFS send/compl hooks pass the SCSI command (the lrb is its priv) */
+static void k618_mon_send(void *data, struct ufs_hba *hba, struct scsi_cmnd *cmd)
 {
 	struct k618_mon *m = &k618_mi.mon;
+	int tag;
 
-	if (hba != k618_mi.hba || !READ_ONCE(m->enabled) || !lrbp || !lrbp->cmd ||
-	    lrbp->task_tag < 0 || lrbp->task_tag >= m->ntags)
+	if (hba != k618_mi.hba || !READ_ONCE(m->enabled) || !cmd)
 		return;
-	WRITE_ONCE(m->issue_ns[lrbp->task_tag], ktime_get_ns() ? : 1);
+	tag = scsi_cmd_to_rq(cmd)->tag;
+	if (tag < 0 || tag >= m->ntags)
+		return;
+	WRITE_ONCE(m->issue_ns[tag], ktime_get_ns() ? : 1);
 }
 
 /* stock ufshcd_update_cmd_latency(): size class, latency class, the 2 windows, the daily sets */
-static void k618_mon_compl(void *data, struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
+static void k618_mon_compl(void *data, struct ufs_hba *hba, struct scsi_cmnd *cmd)
 {
 	struct k618_mon *m = &k618_mi.mon;
-	struct scsi_cmnd *cmd;
 	unsigned long flags;
 	u64 now, issued, lat;
 	u32 len, kb;
-	int rw, sz, dl, w;
+	int rw, sz, dl, w, tag;
 
-	if (hba != k618_mi.hba || !lrbp || !(cmd = lrbp->cmd) ||
-	    lrbp->task_tag < 0 || lrbp->task_tag >= m->ntags)
+	if (hba != k618_mi.hba || !cmd)
 		return;
-	issued = xchg(&m->issue_ns[lrbp->task_tag], 0);
+	tag = scsi_cmd_to_rq(cmd)->tag;
+	if (tag < 0 || tag >= m->ntags)
+		return;
+	issued = xchg(&m->issue_ns[tag], 0);
 	if (!issued || !READ_ONCE(m->enabled))
 		return;
 	rw = k618_mon_rw(cmd->cmnd[0]);

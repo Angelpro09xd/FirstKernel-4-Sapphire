@@ -5724,3 +5724,4 @@ module_i2c_driver(sm_fg_driver);
 MODULE_AUTHOR("Siliconmitus");
 MODULE_DESCRIPTION("SM SM5602 Gauge Driver");
 MODULE_LICENSE("GPL v2");
+MODULE_IMPORT_NS("IIO_CONSUMER");

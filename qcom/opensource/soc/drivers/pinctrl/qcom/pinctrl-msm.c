@@ -1860,7 +1860,7 @@ static struct notifier_block pinctrl_notif_block = {
 	.notifier_call = pinctrl_hibernation_notifier,
 };
 
-static int msm_pinctrl_hibernation_suspend(void)
+static int msm_pinctrl_hibernation_suspend(void *data)
 {
 	const struct msm_pingroup *pgroup;
 	struct msm_pinctrl *pctrl = msm_pinctrl_data;
@@ -1913,7 +1913,7 @@ static int msm_pinctrl_hibernation_suspend(void)
 	return 0;
 }
 
-static void msm_pinctrl_hibernation_resume(void)
+static void msm_pinctrl_hibernation_resume(void *data)
 {
 	u32 i, j;
 	const struct msm_pingroup *pgroup;
@@ -1959,9 +1959,13 @@ static void msm_pinctrl_hibernation_resume(void)
 	}
 }
 
-static struct syscore_ops msm_pinctrl_pm_ops = {
+static const struct syscore_ops msm_pinctrl_pm_ops = {
 	.suspend = msm_pinctrl_hibernation_suspend,
 	.resume = msm_pinctrl_hibernation_resume,
+};
+
+static struct syscore msm_pinctrl_pm_ops_sc = {
+	.ops = &msm_pinctrl_pm_ops,
 };
 #endif
 
@@ -2263,7 +2267,7 @@ int msm_pinctrl_probe(struct platform_device *pdev,
 	platform_set_drvdata(pdev, pctrl);
 
 #ifdef CONFIG_HIBERNATION
-	register_syscore_ops(&msm_pinctrl_pm_ops);
+	register_syscore(&msm_pinctrl_pm_ops_sc);
 	ret = register_pm_notifier(&pinctrl_notif_block);
 	if (ret)
 		return ret;

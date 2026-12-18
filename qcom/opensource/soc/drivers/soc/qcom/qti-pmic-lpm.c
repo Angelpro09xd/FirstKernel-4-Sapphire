@@ -36,7 +36,7 @@
 #define SDAM_HANDSHAKE_REG	0x48
 #define SDAM_TWM_HANDSHAKE_BIT	BIT(1)
 
-static void qti_pmic_lpm_syscore_shutdown(void);
+static void qti_pmic_lpm_syscore_shutdown(void *data);
 
 /**
  * struct qti_pmic_lpm - Structure for QTI pmic lpm device
@@ -212,8 +212,12 @@ static struct attribute *twm_attrs[] = {
 };
 ATTRIBUTE_GROUPS(twm);
 
-static struct syscore_ops qti_pmic_lpm_syscore_ops = {
+static const struct syscore_ops qti_pmic_lpm_syscore_ops = {
 	.shutdown = qti_pmic_lpm_syscore_shutdown,
+};
+
+static struct syscore qti_pmic_lpm_syscore_ops_sc = {
+	.ops = &qti_pmic_lpm_syscore_ops,
 };
 
 static int pmic_get_wakeup_status(struct qti_pmic_lpm *chip)
@@ -312,7 +316,7 @@ static int qti_pmic_lpm_probe(struct platform_device *pdev)
 	 * Hence notify co-proc in syscore_ops shutdown callback which is
 	 * called after all the driver shutdown callbacks are called.
 	 */
-	register_syscore_ops(&qti_pmic_lpm_syscore_ops);
+	register_syscore(&qti_pmic_lpm_syscore_ops_sc);
 
 	dev_info(chip->dev, "qti-pmic-lpm probe successful\n");
 
@@ -338,7 +342,7 @@ static void qti_pmic_lpm_remove(struct platform_device *pdev)
 #define TWM_HANDSHAKE_RETRY_COUNT 50
 #define TWM_HANDSHAKE_COMPLETION_DATA 0x02
 
-static void qti_pmic_lpm_syscore_shutdown(void)
+static void qti_pmic_lpm_syscore_shutdown(void *data)
 {
 	int rc = 0;
 	u8 data = 0, count = TWM_HANDSHAKE_RETRY_COUNT;

@@ -3354,4 +3354,5 @@ module_i2c_driver(bq2589x_charger_driver);
 
 MODULE_DESCRIPTION("TI BQ2589x Charger Driver");
 MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS("IIO_CONSUMER");
 MODULE_AUTHOR("Texas Instruments");

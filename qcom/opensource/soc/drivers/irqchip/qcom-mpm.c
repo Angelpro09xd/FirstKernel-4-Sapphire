@@ -683,7 +683,7 @@ static int msm_mpm_irqchip_init(struct platform_device *pdev, struct device_node
 
 	msm_mpm_dev_data.gpio_chip_domain = irq_domain_create_hierarchy(
 			parent_domain, IRQ_DOMAIN_FLAG_QCOM_MPM_WAKEUP,
-			256, of_node_to_fwnode(node),
+			256, of_fwnode_handle(node),
 			&msm_mpm_gpio_chip_domain_ops, NULL);
 
 	if (!msm_mpm_dev_data.gpio_chip_domain) {

@@ -639,7 +639,7 @@ void qcom_sg_dmabuf_release(struct dma_buf *dmabuf)
 {
 	struct qcom_sg_buffer *buffer = dmabuf->priv;
 
-	trace_qcom_dma_free(buffer->len, dmabuf->__kabi_reserved2,
+	trace_qcom_dma_free(buffer->len, 0,
 			    dmabuf->exp_name ? : "NULL");
 #if IS_ENABLED(CONFIG_OPLUS_FEATURE_AIZEROCOPY)
 	if (handle_dbuf_cache_release(dmabuf))

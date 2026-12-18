@@ -252,6 +252,17 @@ static char reclaim_res[64];	/* what a read shows: stock "reclaim %lu pages", no
  * the whole system, anon and file); reclaim stops at the goal on 6.18 (partial memcg walks and
  * MGLRU's should_abort_scan), and it is booked as proactive, not as direct reclaim.
  */
+#ifndef MEMCG_RECLAIM_MAY_SWAP
+/* 7.x: in mm/internal.h, the function is still exported */
+#define MEMCG_RECLAIM_MAY_SWAP (1 << 1)
+#define MEMCG_RECLAIM_PROACTIVE (1 << 2)
+unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
+					   unsigned long nr_pages,
+					   gfp_t gfp_mask,
+					   unsigned int reclaim_options,
+					   int *swappiness);
+#endif
+
 static unsigned long ph_global_reclaim(unsigned long nr_to_reclaim)
 {
 	struct mem_cgroup *target = mem_cgroup_disabled() ? NULL : root_mem_cgroup;

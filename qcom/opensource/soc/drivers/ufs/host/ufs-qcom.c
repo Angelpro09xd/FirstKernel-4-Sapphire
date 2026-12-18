@@ -2827,10 +2827,12 @@ static void ufs_qcom_save_host_ptr(struct ufs_hba *hba)
 
 static int tag_to_cpu(struct ufs_hba *hba, unsigned int tag)
 {
-	struct ufshcd_lrb *lrbp = &hba->lrb[tag];
+	struct request *rq;
 
-	if (lrbp && lrbp->cmd && scsi_cmd_to_rq(lrbp->cmd))
-		return blk_mq_rq_cpu(scsi_cmd_to_rq(lrbp->cmd));
+	/* 7.x: the lrb lives in the SCSI command, look the request up by tag */
+	rq = blk_mq_tag_to_rq(hba->host->tag_set.shared_tags, tag);
+	if (rq)
+		return blk_mq_rq_cpu(rq);
 	return -EINVAL;
 }
 
@@ -3998,7 +4000,7 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	ufs_qcom_init_sysfs(hba);
 	ufs_qcom_init_bus_vote_sysfs(host);
 
-	ut->tcd = devm_thermal_of_cooling_device_register(dev,
+	ut->tcd = devm_thermal_of_child_cooling_device_register(dev,
 							  dev->of_node,
 							  "ufs",
 							  dev,
@@ -5368,6 +5370,8 @@ static int ufs_qcom_config_esi(struct ufs_hba *hba)
 
 static void ufs_qcom_config_scsi_dev(struct scsi_device *sdev)
 {
+	/* 7.x has no android_vh_ufs_update_sdev hook: do it here */
+	sdev->broken_fua = 1;
 #if IS_ENABLED(CONFIG_OPLUS_UFS_DRIVER)
 	ufs_oplus_init_sdev(sdev);
 #endif
@@ -6168,7 +6172,7 @@ static int ufs_qcom_init_sysfs(struct ufs_hba *hba)
 }
 
 static void ufs_qcom_hook_send_command(void *param, struct ufs_hba *hba,
-				       struct ufshcd_lrb *lrbp)
+				       struct scsi_cmnd *cmd)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
 	unsigned long flags;
@@ -6181,23 +6185,23 @@ static void ufs_qcom_hook_send_command(void *param, struct ufs_hba *hba,
 		spin_unlock_irqrestore(hba->host->host_lock, flags);
 	}
 
-	if (lrbp && lrbp->cmd && lrbp->cmd->cmnd[0]) {
-		struct request *rq = scsi_cmd_to_rq(lrbp->cmd);
+	if (cmd && cmd->cmnd[0]) {
+		struct request *rq = scsi_cmd_to_rq(cmd);
 		int sz = rq ? blk_rq_sectors(rq) : 0;
 
-		ufs_qcom_qos(hba, lrbp->task_tag);
+		ufs_qcom_qos(hba, rq->tag);
 
 		if (!hba->mcq_enabled) {
 			ufs_qcom_log_str(host, "<,%x,%d,%x,%d\n",
-							lrbp->cmd->cmnd[0],
-							lrbp->task_tag,
+							cmd->cmnd[0],
+							rq->tag,
 							ufshcd_readl(hba,
 								REG_UTP_TRANSFER_REQ_DOOR_BELL),
 							sz);
 			if (host->dbg_en)
 				trace_ufs_qcom_command(dev_name(hba->dev), UFS_QCOM_CMD_SEND,
-						lrbp->cmd->cmnd[0],
-						lrbp->task_tag,
+						cmd->cmnd[0],
+						rq->tag,
 						ufshcd_readl(hba,
 							REG_UTP_TRANSFER_REQ_DOOR_BELL),
 						sz);
@@ -6212,14 +6216,14 @@ static void ufs_qcom_hook_send_command(void *param, struct ufs_hba *hba,
 			struct ufs_hw_queue *hwq = &hba->uhq[idx];
 
 			ufs_qcom_log_str(host, "<,%x,%d,%d,%d\n",
-							lrbp->cmd->cmnd[0],
-							lrbp->task_tag,
+							cmd->cmnd[0],
+							rq->tag,
 							hwq->id,
 							sz);
 			if (host->dbg_en)
 				trace_ufs_qcom_command(dev_name(hba->dev), UFS_QCOM_CMD_SEND,
-						lrbp->cmd->cmnd[0],
-						lrbp->task_tag,
+						cmd->cmnd[0],
+						rq->tag,
 						hwq->id,
 						sz);
 		}
@@ -6227,7 +6231,7 @@ static void ufs_qcom_hook_send_command(void *param, struct ufs_hba *hba,
 }
 
 static void ufs_qcom_hook_compl_command(void *param, struct ufs_hba *hba,
-				       struct ufshcd_lrb *lrbp)
+				       struct scsi_cmnd *cmd)
 {
 
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
@@ -6242,21 +6246,21 @@ static void ufs_qcom_hook_compl_command(void *param, struct ufs_hba *hba,
 		spin_unlock_irqrestore(hba->host->host_lock, flags);
 	}
 
-	if (lrbp && lrbp->cmd) {
-		struct request *rq = scsi_cmd_to_rq(lrbp->cmd);
+	if (cmd) {
+		struct request *rq = scsi_cmd_to_rq(cmd);
 		int sz = rq ? blk_rq_sectors(rq) : 0;
 
 		if (!hba->mcq_enabled) {
 			ufs_qcom_log_str(host, ">,%x,%d,%x,%d\n",
-							lrbp->cmd->cmnd[0],
-							lrbp->task_tag,
+							cmd->cmnd[0],
+							rq->tag,
 							ufshcd_readl(hba,
 								REG_UTP_TRANSFER_REQ_DOOR_BELL),
 							sz);
 			if (host->dbg_en)
 				trace_ufs_qcom_command(dev_name(hba->dev), UFS_QCOM_CMD_COMPL,
-						lrbp->cmd->cmnd[0],
-						lrbp->task_tag,
+						cmd->cmnd[0],
+						rq->tag,
 						ufshcd_readl(hba,
 							REG_UTP_TRANSFER_REQ_DOOR_BELL),
 						sz);
@@ -6274,14 +6278,14 @@ static void ufs_qcom_hook_compl_command(void *param, struct ufs_hba *hba,
 			struct ufs_hw_queue *hwq = &hba->uhq[idx];
 
 			ufs_qcom_log_str(host, ">,%x,%d,%d,%d\n",
-							lrbp->cmd->cmnd[0],
-							lrbp->task_tag,
+							cmd->cmnd[0],
+							rq->tag,
 							hwq->id,
 							sz);
 			if (host->dbg_en)
 				trace_ufs_qcom_command(dev_name(hba->dev), UFS_QCOM_CMD_COMPL,
-						lrbp->cmd->cmnd[0],
-						lrbp->task_tag,
+						cmd->cmnd[0],
+						rq->tag,
 						hwq->id,
 						sz);
 		}
@@ -6339,10 +6343,6 @@ static void ufs_qcom_hook_check_int_errors(void *param, struct ufs_hba *hba,
 	}
 }
 
-static void ufs_qcom_update_sdev(void *param, struct scsi_device *sdev)
-{
-	sdev->broken_fua = 1;
-}
 
 /*
  * Refer: common/include/trace/hooks/ufshcd.h for available hooks
@@ -6359,7 +6359,6 @@ static void ufs_qcom_register_hooks(void)
 				ufs_qcom_hook_send_tm_command, NULL);
 	register_trace_android_vh_ufs_check_int_errors(
 				ufs_qcom_hook_check_int_errors, NULL);
-	register_trace_android_vh_ufs_update_sdev(ufs_qcom_update_sdev, NULL);
 }
 
 static int ufs_cpufreq_status(void)

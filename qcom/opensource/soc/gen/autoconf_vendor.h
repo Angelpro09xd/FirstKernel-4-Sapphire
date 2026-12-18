@@ -510,9 +510,7 @@
 #ifndef CONFIG_QCOM_IPCC_MODULE
 #define CONFIG_QCOM_IPCC_MODULE 1
 #endif
-#ifndef CONFIG_QCOM_IRQ_STAT
-#define CONFIG_QCOM_IRQ_STAT 1
-#endif
+/* 7.3: no irq_desc vendor data / nr_ipi_get(): watchdog IRQ stats off */
 #ifndef CONFIG_QCOM_LAZY_MAPPING_MODULE
 #define CONFIG_QCOM_LAZY_MAPPING_MODULE 1
 #endif

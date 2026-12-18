@@ -4,6 +4,7 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/clk-round-compat.h>
 #include <linux/bitops.h>
 #include <linux/regmap.h>
 #include <linux/export.h>
@@ -123,15 +124,19 @@ static int clk_regmap_div_init(struct clk_hw *hw)
 	return 0;
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(div_round_rate)
+
 const struct clk_ops clk_regmap_div_ops = {
-	.round_rate = div_round_rate,
+	.determine_rate = div_round_rate_determine,
 	.set_rate = div_set_rate,
 	.recalc_rate = div_recalc_rate,
 };
 EXPORT_SYMBOL_GPL(clk_regmap_div_ops);
 
+CLK_ROUND_RATE_TO_DETERMINE(div_round_ro_rate)
+
 const struct clk_ops clk_regmap_div_ro_ops = {
-	.round_rate = div_round_ro_rate,
+	.determine_rate = div_round_ro_rate_determine,
 	.recalc_rate = div_recalc_rate,
 	.init = clk_regmap_div_init,
 	.debug_init = clk_common_debug_init,

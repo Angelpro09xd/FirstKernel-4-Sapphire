@@ -6335,7 +6335,7 @@ static int battery_chg_probe(struct platform_device *pdev)
 	 * does not, and mi_thermald limits charging only through this device. Not fatal: without
 	 * it the battery still works, unthrottled by mi_thermald.
 	 */
-	bcdev->tcd = devm_thermal_of_cooling_device_register(dev, dev->of_node,
+	bcdev->tcd = devm_thermal_of_child_cooling_device_register(dev, dev->of_node,
 			(char *)bcdev->psy_list[PSY_TYPE_BATTERY].psy->desc->name,
 			bcdev, &battery_tcd_ops);
 	if (IS_ERR_OR_NULL(bcdev->tcd)) {

@@ -5,6 +5,7 @@
  */
 
 #include <linux/clk-provider.h>
+#include <linux/clk-round-compat.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -48,9 +49,11 @@ static unsigned long dummy_clk_recalc_rate(struct clk_hw *hw,
 	return dummy->rrate;
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(dummy_clk_round_rate)
+
 const struct clk_ops clk_dummy_ops = {
 	.set_rate = dummy_clk_set_rate,
-	.round_rate = dummy_clk_round_rate,
+	.determine_rate = dummy_clk_round_rate_determine,
 	.recalc_rate = dummy_clk_recalc_rate,
 	.debug_init = clk_debug_measure_add,
 };

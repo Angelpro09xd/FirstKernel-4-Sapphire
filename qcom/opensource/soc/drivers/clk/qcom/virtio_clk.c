@@ -14,6 +14,7 @@
 #include <linux/virtio_clk.h>
 #include <linux/scatterlist.h>
 #include <linux/clk-provider.h>
+#include <linux/clk-round-compat.h>
 #include <linux/reset-controller.h>
 #include <linux/delay.h>
 #include <linux/completion.h>
@@ -385,7 +386,6 @@ static const struct clk_ops clk_virtio_ops = {
 	.prepare	= virtio_clk_prepare,
 	.unprepare	= virtio_clk_unprepare,
 	.set_rate	= virtio_clk_set_rate,
-	.round_rate	= virtio_clk_round_rate,
 	.recalc_rate	= virtio_clk_get_rate,
 	.set_parent	= virtio_clk_set_parent,
 	.get_parent	= virtio_clk_get_parent,

@@ -7,6 +7,7 @@
 #include <linux/kernel.h>
 #include <linux/export.h>
 #include <linux/clk-provider.h>
+#include <linux/clk-round-compat.h>
 #include <linux/regmap.h>
 #include <linux/delay.h>
 
@@ -1325,6 +1326,8 @@ const struct clk_ops clk_alpha_pll_fixed_ops = {
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_fixed_ops);
 
+CLK_ROUND_RATE_TO_DETERMINE(clk_alpha_pll_round_rate)
+
 const struct clk_ops clk_alpha_pll_ops = {
 	.prepare = clk_prepare_regmap,
 	.unprepare = clk_unprepare_regmap,
@@ -1334,7 +1337,7 @@ const struct clk_ops clk_alpha_pll_ops = {
 	.disable = clk_alpha_pll_disable,
 	.is_enabled = clk_alpha_pll_is_enabled,
 	.recalc_rate = clk_alpha_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = clk_alpha_pll_set_rate,
 	.init = clk_alpha_pll_init,
 	.debug_init = clk_common_debug_init,
@@ -1399,6 +1402,8 @@ static int clk_alpha_pll_huayra_init(struct clk_hw *hw)
 	return 0;
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(alpha_pll_huayra_round_rate)
+
 const struct clk_ops clk_alpha_pll_huayra_ops = {
 	.prepare = clk_prepare_regmap,
 	.unprepare = clk_unprepare_regmap,
@@ -1408,7 +1413,7 @@ const struct clk_ops clk_alpha_pll_huayra_ops = {
 	.disable = clk_alpha_pll_disable,
 	.is_enabled = clk_alpha_pll_is_enabled,
 	.recalc_rate = alpha_pll_huayra_recalc_rate,
-	.round_rate = alpha_pll_huayra_round_rate,
+	.determine_rate = alpha_pll_huayra_round_rate_determine,
 	.set_rate = alpha_pll_huayra_set_rate,
 	.init = clk_alpha_pll_huayra_init,
 	.debug_init = clk_common_debug_init,
@@ -1425,7 +1430,7 @@ const struct clk_ops clk_alpha_pll_hwfsm_ops = {
 	.disable = clk_alpha_pll_hwfsm_disable,
 	.is_enabled = clk_alpha_pll_hwfsm_is_enabled,
 	.recalc_rate = clk_alpha_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = clk_alpha_pll_hwfsm_set_rate,
 	.init = clk_alpha_pll_init,
 	.debug_init = clk_common_debug_init,
@@ -1501,7 +1506,7 @@ const struct clk_ops clk_alpha_pll_fixed_trion_ops = {
 	.disable = clk_trion_pll_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = clk_trion_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.debug_init = clk_common_debug_init,
 	.init = clk_trion_pll_init,
 	.restore_context = clk_pll_restore_context,
@@ -1593,15 +1598,19 @@ static int clk_alpha_pll_postdiv_set_rate(struct clk_hw *hw, unsigned long rate,
 				  div << PLL_POST_DIV_SHIFT);
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(clk_alpha_pll_postdiv_round_rate)
+
 const struct clk_ops clk_alpha_pll_postdiv_ops = {
 	.recalc_rate = clk_alpha_pll_postdiv_recalc_rate,
-	.round_rate = clk_alpha_pll_postdiv_round_rate,
+	.determine_rate = clk_alpha_pll_postdiv_round_rate_determine,
 	.set_rate = clk_alpha_pll_postdiv_set_rate,
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_postdiv_ops);
 
+CLK_ROUND_RATE_TO_DETERMINE(clk_alpha_pll_postdiv_round_ro_rate)
+
 const struct clk_ops clk_alpha_pll_postdiv_ro_ops = {
-	.round_rate = clk_alpha_pll_postdiv_round_ro_rate,
+	.determine_rate = clk_alpha_pll_postdiv_round_ro_rate_determine,
 	.recalc_rate = clk_alpha_pll_postdiv_recalc_rate,
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_postdiv_ro_ops);
@@ -1900,7 +1909,7 @@ const struct clk_ops clk_alpha_pll_fabia_ops = {
 	.is_enabled = clk_alpha_pll_is_enabled,
 	.set_rate = alpha_pll_fabia_set_rate,
 	.recalc_rate = alpha_pll_fabia_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.debug_init = clk_common_debug_init,
 	.init = clk_fabia_pll_init,
 	.restore_context = clk_pll_restore_context,
@@ -1916,7 +1925,7 @@ const struct clk_ops clk_alpha_pll_fixed_fabia_ops = {
 	.disable = alpha_pll_fabia_disable,
 	.is_enabled = clk_alpha_pll_is_enabled,
 	.recalc_rate = alpha_pll_fabia_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.debug_init = clk_common_debug_init,
 	.init = clk_fabia_pll_init,
 	.restore_context = clk_pll_restore_context,
@@ -2010,9 +2019,11 @@ clk_trion_pll_postdiv_set_rate(struct clk_hw *hw, unsigned long rate,
 				  val << pll->post_div_shift);
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(clk_trion_pll_postdiv_round_rate)
+
 const struct clk_ops clk_alpha_pll_postdiv_trion_ops = {
 	.recalc_rate = clk_trion_pll_postdiv_recalc_rate,
-	.round_rate = clk_trion_pll_postdiv_round_rate,
+	.determine_rate = clk_trion_pll_postdiv_round_rate_determine,
 	.set_rate = clk_trion_pll_postdiv_set_rate,
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_postdiv_trion_ops);
@@ -2056,9 +2067,11 @@ static int clk_alpha_pll_postdiv_fabia_set_rate(struct clk_hw *hw,
 				val << pll->post_div_shift);
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(clk_alpha_pll_postdiv_fabia_round_rate)
+
 const struct clk_ops clk_alpha_pll_postdiv_fabia_ops = {
 	.recalc_rate = clk_alpha_pll_postdiv_fabia_recalc_rate,
-	.round_rate = clk_alpha_pll_postdiv_fabia_round_rate,
+	.determine_rate = clk_alpha_pll_postdiv_fabia_round_rate_determine,
 	.set_rate = clk_alpha_pll_postdiv_fabia_set_rate,
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_postdiv_fabia_ops);
@@ -2252,7 +2265,7 @@ const struct clk_ops clk_alpha_pll_trion_ops = {
 	.disable = clk_trion_pll_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = clk_trion_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = alpha_pll_trion_set_rate,
 	.debug_init = clk_common_debug_init,
 	.init = clk_trion_pll_init,
@@ -2332,7 +2345,7 @@ const struct clk_ops clk_alpha_pll_lucid_ops = {
 	.disable = clk_trion_pll_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = clk_trion_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = alpha_pll_trion_set_rate,
 	.debug_init = clk_common_debug_init,
 	.init = clk_lucid_pll_init,
@@ -2342,7 +2355,7 @@ EXPORT_SYMBOL_GPL(clk_alpha_pll_lucid_ops);
 
 const struct clk_ops clk_alpha_pll_postdiv_lucid_ops = {
 	.recalc_rate = clk_alpha_pll_postdiv_fabia_recalc_rate,
-	.round_rate = clk_alpha_pll_postdiv_fabia_round_rate,
+	.determine_rate = clk_alpha_pll_postdiv_fabia_round_rate_determine,
 	.set_rate = clk_alpha_pll_postdiv_fabia_set_rate,
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_postdiv_lucid_ops);
@@ -2446,7 +2459,7 @@ const struct clk_ops clk_alpha_pll_agera_ops = {
 	.disable = clk_alpha_pll_disable,
 	.is_enabled = clk_alpha_pll_is_enabled,
 	.recalc_rate = alpha_pll_fabia_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = clk_alpha_pll_agera_set_rate,
 	.debug_init = clk_common_debug_init,
 	.init = clk_agera_pll_init,
@@ -2624,7 +2637,7 @@ const struct clk_ops clk_alpha_pll_lucid_5lpe_ops = {
 	.disable = alpha_pll_lucid_5lpe_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = clk_trion_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = alpha_pll_lucid_5lpe_set_rate,
 	.debug_init = clk_common_debug_init,
 	.init = clk_lucid_pll_init,
@@ -2641,7 +2654,7 @@ const struct clk_ops clk_alpha_pll_fixed_lucid_5lpe_ops = {
 	.disable = alpha_pll_lucid_5lpe_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = clk_trion_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.debug_init = clk_common_debug_init,
 	.init = clk_lucid_pll_init,
 	.restore_context = clk_pll_restore_context,
@@ -2650,7 +2663,7 @@ EXPORT_SYMBOL_GPL(clk_alpha_pll_fixed_lucid_5lpe_ops);
 
 const struct clk_ops clk_alpha_pll_postdiv_lucid_5lpe_ops = {
 	.recalc_rate = clk_alpha_pll_postdiv_fabia_recalc_rate,
-	.round_rate = clk_alpha_pll_postdiv_fabia_round_rate,
+	.determine_rate = clk_alpha_pll_postdiv_fabia_round_rate_determine,
 	.set_rate = clk_lucid_5lpe_pll_postdiv_set_rate,
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_postdiv_lucid_5lpe_ops);
@@ -2882,7 +2895,7 @@ const struct clk_ops clk_alpha_pll_zonda_ops = {
 	.disable = clk_zonda_pll_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = clk_zonda_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = clk_zonda_pll_set_rate,
 	.debug_init = clk_common_debug_init,
 	.init = clk_alpha_pll_zonda_init,
@@ -3274,7 +3287,7 @@ const struct clk_ops clk_alpha_pll_fixed_lucid_evo_ops = {
 	.disable = alpha_pll_lucid_evo_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = alpha_pll_lucid_evo_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.init = clk_fixed_lucid_evo_pll_init,
 	.debug_init = clk_common_debug_init,
 	.restore_context = clk_pll_restore_context,
@@ -3283,7 +3296,7 @@ EXPORT_SYMBOL_GPL(clk_alpha_pll_fixed_lucid_evo_ops);
 
 const struct clk_ops clk_alpha_pll_postdiv_lucid_evo_ops = {
 	.recalc_rate = clk_alpha_pll_postdiv_fabia_recalc_rate,
-	.round_rate = clk_alpha_pll_postdiv_fabia_round_rate,
+	.determine_rate = clk_alpha_pll_postdiv_fabia_round_rate_determine,
 	.set_rate = clk_lucid_evo_pll_postdiv_set_rate,
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_postdiv_lucid_evo_ops);
@@ -3297,7 +3310,7 @@ const struct clk_ops clk_alpha_pll_lucid_evo_ops = {
 	.disable = alpha_pll_lucid_evo_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = alpha_pll_lucid_evo_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = alpha_pll_lucid_5lpe_set_rate,
 	.init = clk_lucid_evo_pll_init,
 	.debug_init = clk_common_debug_init,
@@ -3314,7 +3327,7 @@ const struct clk_ops clk_alpha_pll_reset_lucid_evo_ops = {
 	.disable = alpha_pll_reset_lucid_evo_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = alpha_pll_lucid_evo_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = alpha_pll_lucid_5lpe_set_rate,
 	.init = clk_lucid_evo_pll_init,
 	.debug_init = clk_common_debug_init,
@@ -3370,7 +3383,7 @@ static int clk_lucid_evo_pll_crm_init(struct clk_hw *hw)
 
 const struct clk_ops clk_alpha_pll_crm_lucid_evo_ops = {
 	.recalc_rate = alpha_pll_lucid_evo_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.debug_init = clk_common_debug_init,
 	.init = clk_lucid_evo_pll_crm_init,
 	.restore_context = clk_pll_restore_context,
@@ -3389,7 +3402,7 @@ static int clk_lucid_evo_pll_crm_postdiv_init(struct clk_hw *hw)
 
 const struct clk_ops clk_alpha_pll_crm_postdiv_lucid_evo_ops = {
 	.recalc_rate = clk_alpha_pll_postdiv_fabia_recalc_rate,
-	.round_rate = clk_alpha_pll_postdiv_fabia_round_rate,
+	.determine_rate = clk_alpha_pll_postdiv_fabia_round_rate_determine,
 	.init = clk_lucid_evo_pll_crm_postdiv_init,
 };
 EXPORT_SYMBOL(clk_alpha_pll_crm_postdiv_lucid_evo_ops);
@@ -3444,6 +3457,8 @@ static long clk_rivian_evo_pll_round_rate(struct clk_hw *hw, unsigned long rate,
 	return clamp(rate, min_freq, max_freq);
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(clk_rivian_evo_pll_round_rate)
+
 const struct clk_ops clk_alpha_pll_rivian_evo_ops = {
 	.prepare = clk_prepare_regmap,
 	.unprepare = clk_unprepare_regmap,
@@ -3453,7 +3468,7 @@ const struct clk_ops clk_alpha_pll_rivian_evo_ops = {
 	.disable = alpha_pll_lucid_5lpe_disable,
 	.is_enabled = clk_trion_pll_is_enabled,
 	.recalc_rate = clk_rivian_evo_pll_recalc_rate,
-	.round_rate = clk_rivian_evo_pll_round_rate,
+	.determine_rate = clk_rivian_evo_pll_round_rate_determine,
 	.restore_context = clk_pll_restore_context,
 };
 EXPORT_SYMBOL_GPL(clk_alpha_pll_rivian_evo_ops);
@@ -4125,7 +4140,7 @@ const struct clk_ops clk_regera_pll_ops = {
 	.disable = clk_regera_pll_disable,
 	.is_enabled = clk_alpha_pll_is_enabled,
 	.recalc_rate = clk_regera_pll_recalc_rate,
-	.round_rate = clk_alpha_pll_round_rate,
+	.determine_rate = clk_alpha_pll_round_rate_determine,
 	.set_rate = clk_regera_pll_set_rate,
 	.debug_init = clk_common_debug_init,
 	.init = clk_regera_pll_init,

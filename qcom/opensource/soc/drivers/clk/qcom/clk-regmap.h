@@ -6,6 +6,7 @@
 #define __QCOM_CLK_REGMAP_H__
 
 #include <linux/clk-provider.h>
+#include <linux/clk-hold-compat.h>
 #include <linux/debugfs.h>
 #include "vdd-class.h"
 #include <soc/qcom/crm.h>

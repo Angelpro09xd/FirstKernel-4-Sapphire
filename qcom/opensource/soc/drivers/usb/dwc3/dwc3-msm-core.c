@@ -1139,7 +1139,7 @@ static bool dwc3_msm_is_ss_rhport_connected(struct dwc3_msm *mdwc)
 	u32 reg;
 
 	reg = dwc3_msm_read_reg(mdwc->base, USB3_HCSPARAMS1);
-	num_ports = HCS_MAX_PORTS(reg);
+	num_ports = FIELD_GET(HCS_MAX_PORTS, reg);
 
 	for (i = 0; i < num_ports; i++) {
 		reg = dwc3_msm_read_reg(mdwc->base, USB3_PORTSC(mdwc, i));
@@ -1156,7 +1156,7 @@ static bool dwc3_msm_is_host_superspeed(struct dwc3_msm *mdwc)
 	u32 reg;
 
 	reg = dwc3_msm_read_reg(mdwc->base, USB3_HCSPARAMS1);
-	num_ports = HCS_MAX_PORTS(reg);
+	num_ports = FIELD_GET(HCS_MAX_PORTS, reg);
 
 	for (i = 0; i < num_ports; i++) {
 		reg = dwc3_msm_read_reg(mdwc->base, USB3_PORTSC(mdwc, i));
@@ -3858,7 +3858,7 @@ static void dwc3_set_phy_speed_flags(struct dwc3_msm *mdwc)
 	mdwc->phy_flags &= ~(PHY_HSFS_MODE | PHY_LS_MODE);
 	if (mdwc->in_host_mode) {
 		reg = dwc3_msm_read_reg(mdwc->base, USB3_HCSPARAMS1);
-		num_ports = HCS_MAX_PORTS(reg);
+		num_ports = FIELD_GET(HCS_MAX_PORTS, reg);
 		for (i = 0; i < num_ports; i++) {
 			reg = dwc3_msm_read_reg(mdwc->base, USB3_PORTSC(mdwc, i));
 			if (reg & PORT_CONNECT) {

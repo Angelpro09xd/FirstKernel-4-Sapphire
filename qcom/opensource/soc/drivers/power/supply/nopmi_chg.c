@@ -827,22 +827,22 @@ static void generate_xm_charge_uvent(struct work_struct *work)
 /* longcheer nielianjie10 2022.09.28 add soc_decimal and soc_decimal_rate as uevent  start */
 #if 1
 	soc_decimal_show( &(chg->battery_class), NULL, prop_buf);
-	strncpy( uevent_string[0]+25, prop_buf,MAX_UEVENT_LENGTH-25);
+	strscpy( uevent_string[0]+25, prop_buf,MAX_UEVENT_LENGTH-25);
 
 	soc_decimal_rate_show( &(chg->battery_class), NULL, prop_buf);
-	strncpy( uevent_string[1]+30, prop_buf,MAX_UEVENT_LENGTH-30);
+	strscpy( uevent_string[1]+30, prop_buf,MAX_UEVENT_LENGTH-30);
 
 	shutdown_delay_show( &(chg->battery_class), NULL, prop_buf);
-	strncpy( uevent_string[2]+28, prop_buf,MAX_UEVENT_LENGTH-28);
+	strscpy( uevent_string[2]+28, prop_buf,MAX_UEVENT_LENGTH-28);
 #endif
 /* longcheer nielianjie10 2022.09.28 add soc_decimal and soc_decimal_rate as uevent  end */
 
 	real_type_show(&(chg->battery_class), NULL, prop_buf);
-	strncpy( uevent_string[3]+23, prop_buf,MAX_UEVENT_LENGTH-23);
+	strscpy( uevent_string[3]+23, prop_buf,MAX_UEVENT_LENGTH-23);
 
 
 	quick_charge_type_show(&(chg->battery_class), NULL, prop_buf);
-	strncpy( uevent_string[4]+31, prop_buf,MAX_UEVENT_LENGTH-31);
+	strscpy( uevent_string[4]+31, prop_buf,MAX_UEVENT_LENGTH-31);
 
 	pr_info("uevent test : %s %s %s %s %s count=%d\n",
 			envp[0], envp[1], envp[2], envp[3], envp[4], count);
@@ -2785,3 +2785,4 @@ MODULE_SOFTDEP("pre: bq2589x_charger sm5602_fg ");
 MODULE_AUTHOR("WingTech Inc.");
 MODULE_DESCRIPTION("battery driver");
 MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS("IIO_CONSUMER");

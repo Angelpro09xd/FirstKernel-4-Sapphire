@@ -1978,6 +1978,7 @@ late_initcall(usbpd_pm_init);
 module_exit(usbpd_pm_exit);
 
 MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS("IIO_CONSUMER");
 MODULE_AUTHOR("PPM");
 MODULE_DESCRIPTION("pd_policy_manager");
 MODULE_VERSION("1.0.0");

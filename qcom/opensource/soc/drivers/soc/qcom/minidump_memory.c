@@ -174,7 +174,7 @@ static void md_dump_meminfo(struct seq_buf *m)
 		    0UL);
 	seq_buf_printf(m, "VmallocTotal:   %8lu kB\n",
 		   (unsigned long)VMALLOC_TOTAL >> 10);
-	show_val_kb(m, "VmallocUsed: ", vmalloc_nr_pages());
+	show_val_kb(m, "VmallocUsed: ", global_node_page_state(NR_VMALLOC));
 	show_val_kb(m, "Percpu:         ", pcpu_nr_pages());
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
@@ -290,7 +290,7 @@ bool md_register_memory_dump(int size, char *name)
 	struct page *page;
 	int ret;
 
-	page  = cma_alloc(dma_contiguous_default_area, size >> PAGE_SHIFT,
+	page  = cma_alloc(dev_get_cma_area(NULL), size >> PAGE_SHIFT,
 			0, GFP_KERNEL);
 
 	if (!page) {
@@ -306,7 +306,7 @@ bool md_register_memory_dump(int size, char *name)
 	md_entry.size = size;
 	ret = msm_minidump_add_region(&md_entry);
 	if (ret < 0) {
-		cma_release(dma_contiguous_default_area, page, size >> PAGE_SHIFT);
+		cma_release(dev_get_cma_area(NULL), page, size >> PAGE_SHIFT);
 		pr_err("Failed to add %s entry in Minidump\n", name);
 		return false;
 	}
@@ -352,7 +352,7 @@ bool md_unregister_memory_dump(char *name)
 	if (msm_minidump_remove_region(&md_entry) < 0)
 		return false;
 
-	cma_release(dma_contiguous_default_area, page,
+	cma_release(dev_get_cma_area(NULL), page,
 			(md_entry.size) >> PAGE_SHIFT);
 	return true;
 }
@@ -574,7 +574,7 @@ static void md_dump_pageowner(char *addr, size_t dump_size)
 
 		page = pfn_to_page(pfn);
 		if (PageBuddy(page)) {
-			unsigned long freepage_order = buddy_order_unsafe(page);
+			unsigned long freepage_order = READ_ONCE(page_private(page));
 
 			if (freepage_order < MAX_PAGE_ORDER)
 				pfn += (1UL << freepage_order) - 1;

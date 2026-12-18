@@ -5,6 +5,7 @@
  */
 
 #include <linux/clk-provider.h>
+#include <linux/clk-round-compat.h>
 #include <linux/err.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -370,11 +371,13 @@ static unsigned long clk_rpmh_bcm_recalc_rate(struct clk_hw *hw,
 	return c->aggr_state * c->unit;
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(clk_rpmh_round_rate)
+
 static const struct clk_ops clk_rpmh_bcm_ops = {
 	.prepare	= clk_rpmh_bcm_prepare,
 	.unprepare	= clk_rpmh_bcm_unprepare,
 	.set_rate	= clk_rpmh_bcm_set_rate,
-	.round_rate	= clk_rpmh_round_rate,
+	.determine_rate	= clk_rpmh_round_rate_determine,
 	.recalc_rate	= clk_rpmh_bcm_recalc_rate,
 };
 

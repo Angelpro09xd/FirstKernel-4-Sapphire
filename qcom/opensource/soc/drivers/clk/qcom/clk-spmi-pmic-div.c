@@ -4,6 +4,7 @@
 #include <linux/bitops.h>
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include <linux/clk-round-compat.h>
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/log2.h>
@@ -166,12 +167,14 @@ unlock:
 	return ret;
 }
 
+CLK_ROUND_RATE_TO_DETERMINE(clk_spmi_pmic_div_round_rate)
+
 static const struct clk_ops clk_spmi_pmic_div_ops = {
 	.enable = clk_spmi_pmic_div_enable,
 	.disable = clk_spmi_pmic_div_disable,
 	.set_rate = clk_spmi_pmic_div_set_rate,
 	.recalc_rate = clk_spmi_pmic_div_recalc_rate,
-	.round_rate = clk_spmi_pmic_div_round_rate,
+	.determine_rate = clk_spmi_pmic_div_round_rate_determine,
 };
 
 struct spmi_pmic_div_clk_cc {

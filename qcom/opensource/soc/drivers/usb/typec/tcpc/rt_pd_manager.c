@@ -1367,6 +1367,7 @@ module_platform_driver(rt_pd_manager_driver);
 MODULE_AUTHOR("Jeff Chang");
 MODULE_DESCRIPTION("Richtek pd manager driver");
 MODULE_LICENSE("GPL");
+MODULE_IMPORT_NS("IIO_CONSUMER");
 MODULE_VERSION(RT_PD_MANAGER_VERSION);
 
 /*
